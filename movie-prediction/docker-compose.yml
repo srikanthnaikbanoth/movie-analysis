@@ -1,0 +1,90 @@
+services:
+  postgres_db:
+    image: postgres:14
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  airflow-webserver:
+    build: .
+    restart: always
+    command: webserver
+    ports:
+      - "8080:8080"
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres_db:5432/${POSTGRES_DB}
+      PYTHONPATH: /opt/airflow
+    volumes:
+      - ./movies.csv:/opt/airflow/movies.csv:ro
+      - ./dags:/opt/airflow/dags:rw
+      - ./scripts:/opt/airflow/scripts:ro
+      - ./app:/opt/airflow/app:ro
+      - airflow_logs:/opt/airflow/logs
+      - ./data:/opt/airflow/data:rw 
+    depends_on:
+      - postgres_db
+
+
+  airflow-scheduler:
+    build: .
+    restart: always
+    command: scheduler
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres_db:5432/${POSTGRES_DB}
+      PYTHONPATH: /opt/airflow
+    volumes:
+      - ./movies.csv:/opt/airflow/movies.csv:ro
+      - ./dags:/opt/airflow/dags:rw
+      - ./scripts:/opt/airflow/scripts:ro
+      - ./app:/opt/airflow/app:ro
+      - airflow_logs:/opt/airflow/logs
+      - ./data:/opt/airflow/data:rw 
+    depends_on:
+      - postgres_db
+
+
+  api:
+    build: .
+    restart: always
+    command: uvicorn app.api:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      PYTHONPATH: /opt/airflow
+    volumes:
+      - ./movies.csv:/opt/airflow/movies.csv:ro
+      - ./app:/opt/airflow/app:ro
+      - ./scripts:/opt/airflow/scripts:ro 
+    depends_on:
+      - postgres_db
+
+
+  webapp:
+    build: .
+    restart: always
+    command: streamlit run app/streamlit_app.py --server.port 8501 --server.address 0.0.0.0
+    ports:
+      - "8501:8501"
+    environment:
+      API_URL: http://api:8000 
+    volumes:
+      - ./app:/opt/airflow/app:ro
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
+  airflow_logs:
