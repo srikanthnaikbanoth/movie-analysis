@@ -2,14 +2,17 @@ from pathlib import Path
 import joblib
 import re
 import os
-from typing import Optional, Tuple
+from datetime import datetime
+from enum import Enum
+from statistics import mean
+from typing import List, Optional, Tuple, Union
+from uuid import uuid4
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from fastapi import Body, FastAPI, HTTPException, Query
+from pydantic import BaseModel, Field, validator
 from scipy.sparse import hstack
-import psycopg2
-from psycopg2 import OperationalError
+from sqlalchemy import text
 
 try:
     from app.nlp_utils import get_language_tools, ensure_nltk_data
@@ -21,6 +24,14 @@ try:
 except ImportError:  # pragma: no cover - allows running via python -m
     from train_model import train_model, MODEL_PATH, TFIDF_PATH, TrainingError
 
+try:
+    from app.db import Base, get_engine, session_scope
+    from app.models import PredictionRecord
+except ImportError:  # pragma: no cover - when running as script
+    from db import Base, get_engine, session_scope  # type: ignore
+    from models import PredictionRecord  # type: ignore
+
+
 DEFAULT_MODEL_PATH = Path(MODEL_PATH)
 DEFAULT_TFIDF_PATH = Path(TFIDF_PATH)
 
@@ -28,110 +39,72 @@ MODEL_PATH = Path(os.getenv('MODEL_PATH', str(DEFAULT_MODEL_PATH)))
 TFIDF_PATH = Path(os.getenv('TFIDF_PATH', str(DEFAULT_TFIDF_PATH)))
 
 
-def _db_env(var: str, default: str) -> str:
-    """Return an environment variable prioritising PREDICTIONS_* over POSTGRES_*."""
-
-    predictions_key = f"PREDICTIONS_{var}"
-    postgres_key = f"POSTGRES_{var}"
-    return os.getenv(predictions_key, os.getenv(postgres_key, default))
-
-
-DB_CONFIG = {
-    "host": _db_env("HOST", "postgres_db"),
-    "port": int(_db_env("PORT", "5433")),
-    "dbname": _db_env("DB", "predictions"),
-    "user": _db_env("USER", "airflow"),
-    "password": _db_env("PASSWORD", "airflow"),
-}
-
-_TABLE_ENSURED = False
+class PredictionSource(str, Enum):
+    WEBAPP = "webapp"
+    SCHEDULED = "scheduled"
+    API = "api"
+    UNKNOWN = "unknown"
 
 
-def _get_db_connection(config: dict) -> psycopg2.extensions.connection:
-    return psycopg2.connect(
-        host=config["host"],
-        port=config["port"],
-        dbname=config["dbname"],
-        user=config["user"],
-        password=config["password"],
-    )
+class PredictionRecordPayload(BaseModel):
+    overview: str = Field(..., min_length=1)
+    vote_average: float = Field(..., ge=0, le=10)
+    vote_count: int = Field(..., ge=0)
 
 
-def _ensure_prediction_table(config: dict) -> bool:
-    global _TABLE_ENSURED
-    if _TABLE_ENSURED:
-        return True
+class PredictionRequest(BaseModel):
+    records: List[PredictionRecordPayload]
+    source: PredictionSource = PredictionSource.WEBAPP
+    file_name: Optional[str] = None
+    request_id: Optional[str] = None
 
-    try:
-        with _get_db_connection(config) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS prediction_history (
-                        id SERIAL PRIMARY KEY,
-                        overview TEXT,
-                        vote_average REAL,
-                        vote_count INTEGER,
-                        predicted_popularity REAL,
-                        prediction_time TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-                    );
-                    """
-                )
-                conn.commit()
-        _TABLE_ENSURED = True
-        return True
-    except OperationalError:
-        # Codespaces / CI runs typically do not have a PostgreSQL instance
-        # available.  Instead of failing the entire prediction request we log
-        # the problem and continue without persistence.
-        print(" Warning: unable to connect to PostgreSQL; skipping persistence.")
-        return False
-    except Exception as exc:  # pragma: no cover - defensive logging for unexpected DB errors
-        print(f" Warning: unexpected error while ensuring prediction table: {exc}")
-        return False
+    @validator("records")
+    def validate_records(cls, value: List[PredictionRecordPayload]):
+        if not value:
+            raise ValueError("records must contain at least one row")
+        return value
 
 
-def _store_prediction(config: dict, request: "PredictionRequest", prediction: float) -> bool:
-    """Persist a single prediction to PostgreSQL.
+class LegacyPredictionRequest(PredictionRecordPayload):
+    source: Optional[PredictionSource] = PredictionSource.WEBAPP
+    file_name: Optional[str] = None
 
-    Returns ``True`` when the prediction is stored successfully.  Any
-    database connectivity problems are treated as a soft failure so that the
-    API can keep serving predictions in environments without PostgreSQL.
-    """
 
-    if not _ensure_prediction_table(config):
-        return False
+class PredictionRecordResponse(BaseModel):
+    record_index: int
+    overview: str
+    vote_average: float
+    vote_count: int
+    predicted_popularity: float
+    prediction_time: Optional[str] = None
 
-    try:
-        with _get_db_connection(config) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO prediction_history
-                    (overview, vote_average, vote_count, predicted_popularity)
-                    VALUES (%s, %s, %s, %s);
-                    """,
-                    (
-                        request.overview,
-                        float(request.vote_average),
-                        int(request.vote_count),
-                        float(prediction),
-                    ),
-                )
-            conn.commit()
-        return True
-    except OperationalError:
-        print(" Warning: unable to connect to PostgreSQL; skipping persistence.")
-        return False
-    except Exception as exc:  # pragma: no cover - defensive logging for unexpected DB errors
-        print(f" Warning: failed to store prediction in the database: {exc}")
-        return False
+
+class PredictionSummary(BaseModel):
+    count: int
+    mean_prediction: Optional[float]
+    max_prediction: Optional[float]
+    min_prediction: Optional[float]
+
+
+class PredictionResponse(BaseModel):
+    request_id: str
+    source: PredictionSource
+    file_name: Optional[str]
+    predictions: List[PredictionRecordResponse]
+    summary: PredictionSummary
+    predicted_popularity: Optional[float] = None  # backwards compatibility
+
+
+class PastPredictionResponse(BaseModel):
+    items: List[PredictionRecordResponse]
+
 
 app = FastAPI(
     title="Movie Popularity Predictor API",
     description="Predicts movie popularity based on overview and vote metrics.",
-    version="1.0.0"
+    version="2.0.0"
 )
+
 
 def _load_model_artifacts() -> Tuple[object, object]:
     """Load the model artefacts, training them if they do not exist."""
@@ -162,6 +135,11 @@ ensure_nltk_data()
 lemmatizer, stop_words = get_language_tools()
 model, tfidf_vectorizer = _load_model_artifacts()
 
+try:
+    Base.metadata.create_all(bind=get_engine())
+except Exception as exc:  # pragma: no cover - DB might be offline during local tests
+    print(f" Warning: Unable to auto-create tables via SQLAlchemy: {exc}")
+
 def clean_text(text: Optional[str]) -> str:
     if not isinstance(text, str):
         return ""
@@ -171,40 +149,175 @@ def clean_text(text: Optional[str]) -> str:
     return " ".join(cleaned_tokens)
 
 
-class PredictionRequest(BaseModel):
-    overview: str
-    vote_average: float
-    vote_count: int
+def clean_text(text: Optional[str]) -> str:
+    if not isinstance(text, str):
+        return ""
+    text = re.sub(r'[^a-zA-Z\s]', '', text).lower()
+    tokens = text.split()
+    cleaned_tokens = [lemmatizer.lemmatize(w) for w in tokens if w not in stop_words]
+    return " ".join(cleaned_tokens)
 
-class PredictionResponse(BaseModel):
-    predicted_popularity: float
 
+def _build_batch_request(payload: Union[PredictionRequest, LegacyPredictionRequest]) -> PredictionRequest:
+    if isinstance(payload, PredictionRequest):
+        return payload
+
+    return PredictionRequest(
+        records=[
+            PredictionRecordPayload(
+                overview=payload.overview,
+                vote_average=payload.vote_average,
+                vote_count=payload.vote_count,
+            )
+        ],
+        source=payload.source or PredictionSource.WEBAPP,
+        file_name=payload.file_name,
+    )
+
+
+def _predict_batch(records: List[PredictionRecordPayload]) -> List[float]:
+    cleaned = [clean_text(r.overview) for r in records]
+    text_features = tfidf_vectorizer.transform(cleaned)
+    numeric_features = pd.DataFrame(
+        [[float(r.vote_average), float(r.vote_count)] for r in records],
+        columns=["vote_average", "vote_count"],
+    )
+    combined_features = hstack([text_features, numeric_features.values])
+    predictions = model.predict(combined_features)
+    return [float(p) for p in predictions]
+
+
+def _persist_predictions(batch: PredictionRequest, predictions: List[float], request_id: str) -> List[PredictionRecordResponse]:
+    responses: List[PredictionRecordResponse] = []
+    with session_scope() as session:
+        for idx, (record, prediction) in enumerate(zip(batch.records, predictions)):
+            db_row = PredictionRecord(
+                request_id=request_id,
+                source=batch.source.value,
+                file_name=batch.file_name,
+                record_index=idx,
+                overview=record.overview,
+                vote_average=float(record.vote_average),
+                vote_count=int(record.vote_count),
+                predicted_popularity=prediction,
+            )
+            session.add(db_row)
+            responses.append(
+                PredictionRecordResponse(
+                    record_index=idx,
+                    overview=record.overview,
+                    vote_average=float(record.vote_average),
+                    vote_count=int(record.vote_count),
+                    predicted_popularity=prediction,
+                )
+            )
+    return responses
+
+
+def _summarise(predictions: List[float]) -> PredictionSummary:
+    if not predictions:
+        return PredictionSummary(count=0, mean_prediction=None, max_prediction=None, min_prediction=None)
+    return PredictionSummary(
+        count=len(predictions),
+        mean_prediction=mean(predictions),
+        max_prediction=max(predictions),
+        min_prediction=min(predictions),
+    )
+
+
+def _parse_iso_datetime(value: Optional[str]) -> Optional[datetime]:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid datetime format: {value}") from exc
 
 
 @app.get("/", tags=["General"])
 def read_root():
-    return {"status": "API is running successfully"}
+    return {"status": "ok", "model_loaded": bool(model), "tfidf_loaded": bool(tfidf_vectorizer)}
+
+
+@app.get("/healthz", tags=["General"])
+def healthcheck():
+    try:
+        with session_scope() as session:
+            session.execute(text("SELECT 1"))
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Database unavailable: {exc}")
+    return {"status": "healthy"}
+
 
 @app.post("/predict", response_model=PredictionResponse, tags=["Prediction"])
-def predict_popularity(request: PredictionRequest):
+def predict_popularity(payload: Union[PredictionRequest, LegacyPredictionRequest] = Body(...)):
     try:
- 
-        cleaned_overview = clean_text(request.overview)
-        
+        batch = _build_batch_request(payload)
+        predictions = _predict_batch(batch.records)
+        request_id = batch.request_id or uuid4().hex
+        responses = _persist_predictions(batch, predictions, request_id)
+        summary = _summarise(predictions)
+        legacy_value = predictions[0] if predictions else None
+        # Update response objects with DB timestamps
+        with session_scope() as session:
+            stored_rows = (
+                session.query(PredictionRecord)
+                .filter(PredictionRecord.request_id == request_id)
+                .order_by(PredictionRecord.record_index.asc())
+                .all()
+            )
+        for resp, stored in zip(responses, stored_rows):
+            resp.prediction_time = stored.prediction_time.isoformat() if stored.prediction_time else None
 
-        text_features = tfidf_vectorizer.transform([cleaned_overview])
-        numeric_features = pd.DataFrame([[request.vote_average, request.vote_count]])
-        
+        return PredictionResponse(
+            request_id=request_id,
+            source=batch.source,
+            file_name=batch.file_name,
+            predictions=responses,
+            summary=summary,
+            predicted_popularity=legacy_value,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
 
-        combined_features = hstack([text_features, numeric_features.values])
-        
 
-        prediction = model.predict(combined_features)[0]
-
-        _store_prediction(DB_CONFIG, request, prediction)
-
-        return PredictionResponse(predicted_popularity=prediction)
-        
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+@app.get("/past-predictions", response_model=PastPredictionResponse, tags=["Prediction"])
+def get_past_predictions(
+    start_date: Optional[str] = Query(None, description="ISO start datetime"),
+    end_date: Optional[str] = Query(None, description="ISO end datetime"),
+    source: str = Query("all", description="Source filter: webapp|scheduled|api|all"),
+    limit: int = Query(200, ge=1, le=1000),
+):
+    try:
+        start_dt = _parse_iso_datetime(start_date)
+        end_dt = _parse_iso_datetime(end_date)
+        with session_scope() as session:
+            query = session.query(PredictionRecord)
+            if start_dt:
+                query = query.filter(PredictionRecord.prediction_time >= start_dt)
+            if end_dt:
+                query = query.filter(PredictionRecord.prediction_time <= end_dt)
+            if source != "all":
+                query = query.filter(PredictionRecord.source == source)
+            rows = (
+                query.order_by(PredictionRecord.prediction_time.desc())
+                .limit(limit)
+                .all()
+            )
+        items = [
+            PredictionRecordResponse(
+                record_index=row.record_index,
+                overview=row.overview,
+                vote_average=row.vote_average,
+                vote_count=row.vote_count,
+                predicted_popularity=row.predicted_popularity,
+                prediction_time=row.prediction_time.isoformat() if row.prediction_time else None,
+            )
+            for row in rows
+        ]
+        return PastPredictionResponse(items=items)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
 

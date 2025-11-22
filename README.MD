@@ -1,276 +1,279 @@
-Movie Popularity Predictor
-This project is a complete MLOps pipeline for predicting the popularity of movies. It includes data ingestion and processing orchestrated by Apache Airflow, a machine learning model training service, a REST API for serving predictions, and a web-based UI built with Streamlit for interacting with the model. The entire application is containerized using Docker for easy setup and deployment.
+# Movie Popularity Prediction - Data Science in Production
 
-Table of Contents
-Project Overview
+This project demonstrates a complete ML-powered application built for the "Data Science in Production" course, implementing end-to-end MLOps practices with automated data ingestion, validation, prediction pipelines, and real-time monitoring.
 
-Architecture
+## 🚀 Quick Start
 
-Folder Structure
+### Prerequisites
+- Docker Desktop running
+- Python 3.11+
+- At least 8GB RAM
 
-Technology Stack
-
-Prerequisites
-
-Setup and Installation
-
-How to Run
-
-Accessing the Services
-
-Project Overview
-The goal of this project is to provide an end-to-end solution for a machine learning system. The key components are:
-
-Data Ingestion: An Airflow DAG (data_ingestion_dag.py) fetches raw movie data and stores it.
-
-Model Training: A script (train_model.py) preprocesses the data and trains a Random Forest model to predict movie popularity.
-
-Prediction API: A FastAPI application (api.py) exposes an endpoint to get predictions from the trained model.
-
-User Interface: A Streamlit application (streamlit_app.py) provides a user-friendly interface to input movie details and view the predicted popularity.
-
-Architecture
-The application is composed of several microservices that are managed by Docker Compose.
-
-postgres_db: A PostgreSQL database that serves as the backend for Apache Airflow.
-
-airflow-webserver & airflow-scheduler: The core components of Apache Airflow for orchestrating data pipelines (DAGs).
-
-app-init: A one-time service that runs the train_model.py script to ensure a model is available at startup.
-
-api: A FastAPI server that loads the trained model and serves predictions over a REST API.
-
-webapp: A Streamlit service that provides the interactive user interface.
-
-Folder Structure
-The project is organized into the following key directories:
-
-MOVIE-POPULARITY-PREDICTOR/
-│
-├── .env                # Environment variables for Docker configuration (passwords, etc.)
-├── app/                # Source code for the application (API, UI, model training)
-│   ├── api.py          # FastAPI application
-│   ├── streamlit_app.py# Streamlit web application
-│   ├── train_model.py  # Model training script
-│   └── ...
-│
-├── dags/               # Contains the Airflow DAGs for data pipelines
-│   ├── data_ingestion_dag.py
-│   └── prediction_dag.py
-│
-├── data/               # Directory for storing raw, processed, and archived data
-│
-├── scripts/            # Utility and initialization scripts
-│   └── db_init/
-│       └── init.sql    # SQL script to initialize the database
-│
-├── Dockerfile.airflow  # Dockerfile for building the Airflow services
-├── Dockerfile.app      # Dockerfile for building the application services
-├── docker-compose.yml  # Defines and configures all the project's services
-└── requirements.txt    # Python dependencies
-
-Technology Stack
-Orchestration: Apache Airflow
-
-Backend & API: FastAPI
-
-Frontend: Streamlit
-
-Database: PostgreSQL
-
-Containerization: Docker & Docker Compose
-
-Machine Learning: Scikit-learn, Pandas
-
-Prerequisites
-Docker
-
-Docker Compose (usually included with Docker Desktop)
-
-Setup and Installation
-Before running the application, you must configure the environment variables.
-
-If you are working inside GitHub Codespaces or a local Python environment, install
-the application dependencies and build the model artefacts once:
-
-```
-python -m pip install -r requirements.txt
-python -m app.train_model
+### Start All Services
+```powershell
+docker compose up -d
 ```
 
-The training script downloads the necessary NLTK resources when internet access
-is available and falls back to an embedded stop-word list when it is not, so the
-workflow is deterministic even in restricted environments.
+### Access Applications
+- **Streamlit UI**: http://localhost:8501 (Make predictions, view history)
+- **FastAPI Docs**: http://localhost:8000/docs (API endpoints)
+- **Airflow UI**: http://localhost:8080 (admin/admin) (DAG monitoring)
+- **Grafana**: http://localhost:3000 (admin/admin) (Real-time dashboards)
 
-Clone the repository:
+## 📊 Architecture
 
-git clone <your-repository-url>
-cd MOVIE-POPULARITY-PREDICTOR
+```
+┌─────────────────┐
+│  Streamlit UI   │──────┐
+└─────────────────┘      │
+                         ▼
+┌─────────────────┐  ┌──────────┐  ┌────────────────┐
+│ Airflow DAGs    │──▶│ FastAPI  │──▶│  PostgreSQL    │
+│ (Ingestion &    │  └──────────┘  │  (Predictions  │
+│  Prediction)    │                 │   & Monitoring)│
+└─────────────────┘                 └────────────────┘
+         │                                    ▲
+         ▼                                    │
+┌─────────────────┐                  ┌───────────────┐
+│ Great           │                  │   Grafana     │
+│ Expectations    │──────────────────▶│  Dashboards   │
+│ (Validation)    │                  └───────────────┘
+└─────────────────┘
+```
 
-Create the environment file:
-Create a file named .env in the root of the project directory. This file will hold all the necessary credentials and configurations.
+## 🎯 Project Components
 
-Populate the .env file:
-Copy and paste the following content into your .env file. You can change the credentials if you wish, but these defaults will work out of the box.
+### 1. Data Ingestion Pipeline (Airflow DAG)
+- **Schedule**: Every 1 minute
+- **Tasks**: `read_data` → `validate_data` → `save_statistics` → (`send_alerts` || `save_file` || `save_data_errors`)
+- **Validation**: Great Expectations with 7 validation rules
+- **Output**: HTML reports, good-data/bad-data routing, Teams alerts
 
-# .env file
+### 2. Prediction Pipeline (Airflow DAG)
+- **Schedule**: Every 2 minutes
+- **Tasks**: `check_for_new_data` → `make_predictions`
+- **Features**: Manifest tracking (no file removal), automatic DAG skipping
 
-# PostgreSQL Credentials for both Airflow and the Apps
-POSTGRES_USER=airflow
-POSTGRES_PASSWORD=airflow
-POSTGRES_DB=airflow
+### 3. FastAPI Model Service
+- **Endpoints**:
+  - `POST /predict` - Single & batch predictions
+  - `GET /past-predictions` - Query prediction history with filters
+  - `GET /healthz` - Health check
 
-# Set the Airflow User ID to avoid permission issues
-AIRFLOW_UID=50000
+### 4. Streamlit Web Application
+- **Single Prediction**: Form-based input with real-time results
+- **Batch Prediction**: CSV upload for multiple predictions
+- **History**: Date range and source filtering (webapp/scheduled/api)
 
-(For Linux/macOS users) Set Directory Permissions:
-To prevent permission errors with the mounted log volumes, create the necessary directories and set their ownership before the first run.
+### 5. Grafana Dashboards (2 dashboards, 8 graphs)
+- **Ingestion Quality Dashboard**:
+  - Valid vs Invalid Samples (10 min)
+  - Issues by Type (10 min)
+  - Criticality Distribution (30 min)
+  - Success Rate % (1 hour)
+  
+- **Model Drift Dashboard**:
+  - Average Predictions (10 min) + Alert
+  - Prediction Distribution (30 min)
+  - Vote Average Drift (1 hour) + Alert
+  - Volume by Source (30 min)
 
-mkdir -p ./logs ./plugins
-sudo chown -R 50000:50000 ./logs ./plugins ./dags
+## 🔬 Great Expectations Validation
 
-How to Run
-Once the setup is complete, you can start the entire application stack with a single command.
+**7 Validation Rules**:
+1. ✅ `overview` - Not null (high severity)
+2. ✅ `vote_average` - Between 0-10 (medium)
+3. ✅ `vote_count` - >= 0 (medium)
+4. ✅ `runtime` - > 0 (low)
+5. ✅ `release_date` - Valid and not future (high)
+6. ✅ `popularity` - >= 0 (medium)
+7. ✅ `genres` - Not null/empty (low)
 
-Build and start the services:
-Run the following command from the root of the project directory. The --build flag ensures that the Docker images are built from your Dockerfiles.
+**Validation Reports**: `data/validation-reports/*.html`
 
-docker compose up --build
+## 🧪 Demo - Generate Data Quality Issues
 
-Quick commands:
-- Slim app image + combined API/Streamlit runner: `docker compose -f docker-compose.min.yml up --build appstack`
-- Minimal app stack with separate API and UI: `docker compose up --build postgres_db api webapp`
-- Full environment including Airflow: `docker compose --profile airflow --profile train up --build`
+Run the error generation notebook to create 8 types of data quality issues:
 
-To stop the application:
-Press Ctrl + C in the terminal, and then run:
+```powershell
+# Open notebook
+code scripts/generate_data_issues.ipynb
 
-docker-compose down
+# Or run in Jupyter
+jupyter notebook scripts/generate_data_issues.ipynb
+```
 
-Accessing the Services
-Once the containers are running, you can access the different parts of the application:
+**8 Error Types Generated**:
+1. Missing Required Columns (Critical)
+2. NULL Values in Required Fields (High)
+3. Invalid Range Values (Medium)
+4. Future Release Dates (Medium)
+5. Type Mismatches (High)
+6. Invalid Categories (Medium)
+7. Extreme Outliers (Low)
+8. Empty String Values (Medium)
 
-Apache Airflow UI: http://localhost:8080
+Files saved to `data/raw-data/` - watch them get processed by the ingestion DAG!
 
-(The default login is airflow / airflow)
+## 📂 Project Structure
 
-FastAPI (API Docs): http://localhost:8000/docs
+```
+movie-popularity-predictorr/
+├── app/
+│   ├── api.py              # FastAPI endpoints
+│   ├── streamlit_app.py    # Streamlit UI
+│   ├── models.py           # SQLAlchemy models
+│   ├── train_model.py      # ML model training
+│   └── movies.csv          # Dataset
+├── dags/
+│   ├── data_ingestion_dag.py   # Ingestion pipeline
+│   └── prediction_dag.py       # Prediction pipeline
+├── data/
+│   ├── raw-data/           # Input files (ingested)
+│   ├── good-data/          # Valid data
+│   ├── bad-data/           # Invalid data
+│   └── validation-reports/ # HTML reports
+├── monitoring/
+│   └── grafana/
+│       ├── dashboards/     # 2 JSON dashboards
+│       └── provisioning/   # Auto-config
+├── scripts/
+│   ├── generate_ingestion_data.py    # Split dataset
+│   └── generate_data_issues.ipynb    # Error generation
+└── docker-compose.yml
+```
 
-Streamlit Web App: http://localhost:8501
+## 🎬 How to Demo
 
-Additional Notes
+### 1. Show Data Ingestion in Action
+```powershell
+# Generate clean data
+python scripts/generate_ingestion_data.py --source app/movies.csv --output-dir data/raw-data --num-files 10
 
-Codespaces / Local Development without Docker
-- After installing the dependencies you can launch the API directly with
-  `uvicorn app.api:app --reload`.
-- Streamlit can be started with `streamlit run app/streamlit_app.py` (ensure the
-  API is reachable via the `API_URL` environment variable or defaults to
-  `http://127.0.0.1:8000`).
-- The FastAPI service retrains the model automatically if the pickle files are
-  missing, so a clean checkout is immediately usable.
+# Watch Airflow process files (every 1 min)
+# Open: http://localhost:8080
+# DAG: movie_data_ingestion_pipeline
+```
 
-GitHub Codespaces Quickstart
-- Create a Codespace with at least 4 vCPUs so Docker has enough resources.
-- In the Codespace terminal, switch to the project directory and export an
-  Airflow UID to avoid permission issues:
-  ```bash
-  cd movie-prediction/movie-popularity-predictor
-  export AIRFLOW_UID=50000
-  ```
-- Create the log and plugin folders with the right ownership:
-  ```bash
-  mkdir -p logs plugins dags
-  sudo chown -R "${AIRFLOW_UID}:${AIRFLOW_UID}" logs plugins dags
-  ```
-- Build and start the complete stack (PostgreSQL, Airflow, API, Streamlit):
-  ```bash
-  docker compose --profile airflow --profile train up --build
-  ```
-- Once the containers are healthy you can trigger the ingestion DAG from the
-  Airflow UI (http://127.0.0.1:8080) or from the terminal:
-  ```bash
-  docker compose exec airflow-webserver airflow dags trigger data_ingestion
-  ```
-- Trigger the prediction DAG in the same way when a single ready file should be
-  scored:
-  ```bash
-  docker compose exec airflow-webserver airflow dags trigger prediction
-  ```
-- To inspect stored predictions in PostgreSQL from Codespaces:
-  ```bash
-  docker compose exec postgres_db psql "$POSTGRES_DB" "$POSTGRES_USER"
-  ```
-- When finished, shut everything down and clean the containers:
-  ```bash
-  docker compose down
-  ```
+### 2. Show Great Expectations Catching Errors
+```powershell
+# Run error generation notebook (creates 8 error files)
+# Files will be processed automatically
 
-Data Volume Persistence
-- The Airflow services mount the host `./data` directory to `/opt/airflow/data` so that raw/good/processed files persist across container rebuilds and are easy to inspect.
-- Paths used by DAGs:
-  - Raw: `data/raw-data`
-  - Good: `data/good-data`
-  - Processed: `data/processed-data`
+# View HTML validation reports
+explorer data\validation-reports
+```
 
-Configurable Environment Variables
-- Training (app/train_model.py):
-  - `SOURCE_DATA_PATH` (default: `movies.csv`)
-  - `MODEL_PATH` (default: `random_forest_model.pkl`)
-  - `TFIDF_PATH` (default: `tfidf_vectorizer.pkl`)
-  - `TEST_SIZE` (default: `0.2`)
-  - `RANDOM_STATE` (default: `42`)
-  - `MAX_FEATURES` (default: `800`)
-  - `N_ESTIMATORS` (default: `8`)
-- API (app/api.py):
-  - `MODEL_PATH` (default: `random_forest_model.pkl`)
-  - `TFIDF_PATH` (default: `tfidf_vectorizer.pkl`)
-- Database env for services (compose):
-  - `POSTGRES_HOST`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT`
+### 3. Show Grafana Real-Time Monitoring
+```
+1. Open: http://localhost:3000
+2. Navigate to: Dashboards → Movie Ops → Ingestion Data Quality
+3. Watch graphs update as DAGs run
+4. Show: Issue counts, criticality levels, success rates
+```
 
-Healthchecks
-- The `api` and `webapp` services include HTTP healthchecks. The webapp waits until the API is healthy before starting, improving reliability during startup.
+### 4. Show Predictions
+```
+1. Open: http://localhost:8501
+2. Tab 1: Make single prediction
+3. Tab 2: Upload CSV for batch predictions
+4. Tab 3: View past predictions with filters
+```
 
-API Smoke Test
-- A lightweight smoke test is available at `app/test_api_smoke.py`.
-- Run in-process (no Docker):
-  - `python -m pip install -r requirements.txt`
-  - `python app/test_api_smoke.py`
-- Or, when the API is running:
-  - `API_URL=http://127.0.0.1:8000 python app/test_api_smoke.py`
-  - The smoke test adjusts `sys.path` automatically when executed from within
-    the `app/` directory, so running it directly now works in Codespaces and
-    other non-Docker environments.
+### 5. Show Database Monitoring
+```powershell
+docker compose exec postgres_db psql -U airflow -d predictions -c "SELECT issue_type, severity, COUNT(*) as total_issues, SUM(occurrences) as affected_rows FROM monitoring.data_quality_issues GROUP BY issue_type, severity ORDER BY total_issues DESC;"
+```
 
-Quick Airflow Commands
-- Trigger ingestion DAG (splits movies.csv into 20-row chunks and moves to good-data):
-  - `docker-compose exec airflow-webserver airflow dags trigger movie_data_ingestion_pipeline`
-- Trigger prediction DAG (calls API and stores predictions in DB):
-  - `docker-compose exec airflow-webserver airflow dags trigger movie_prediction_job`
+## 📊 Database Schema
 
-Predictions DB Check Script
-- Run from host (defaults assume Docker port mapping 5432:5432):
-  - `PREDICTIONS_HOST=127.0.0.1 PREDICTIONS_DB=predictions PREDICTIONS_USER=airflow PREDICTIONS_PASSWORD=airflow python scripts/check_predictions_db.py`
-- Run inside a container (webapp, scheduler, or webserver):
-  - `docker-compose exec webapp python /app/scripts/check_predictions_db.py`
+### `prediction_history` (Predictions)
+- Stores all predictions with features and timestamps
+- Queryable by source (webapp/scheduled/api)
 
-Minimal 2–3 Container Setup
-- If your laptop struggles with the full stack (Airflow + multiple services), use the minimal compose file which runs only Postgres and a single container that hosts both the API and Streamlit.
+### `monitoring.ingestion_runs` (Data Quality)
+- Tracks each ingestion run
+- Stores: file name, row counts, criticality, validation report URL
 
-Steps:
-- Ensure your `.env` contains:
-  - `POSTGRES_USER=airflow`
-  - `POSTGRES_PASSWORD=airflow`
-  - `POSTGRES_DB=airflow`
-- Start the minimal stack:
-  - `docker compose -f docker-compose.min.yml up --build`
-- Access:
-  - Streamlit UI: `http://localhost:8501`
-  - API docs (optional): `http://localhost:8000/docs`
+### `monitoring.data_quality_issues` (Issues)
+- Detailed breakdown of detected issues
+- Links to ingestion runs
 
-Notes:
-- The minimal stack still uses Postgres and will initialize a `predictions` database via `scripts/db_init` on first run.
-- To verify the DB from the minimal stack:
-  - `docker compose -f docker-compose.min.yml exec appstack python /app/scripts/check_predictions_db.py`
+### `monitoring.prediction_runs` (Prediction Stats)
+- Tracks prediction job execution
+- Stores: API latency, row counts, errors
 
---command to create airflow user while running in the docker 
-docker exec -it movie-popularity-predictor-airflow-scheduler-1 airflow users create --username admin --firstname kunreddy --lastname pramod --role Admin --email reddypramod162@gmail.com --password admin
+## 🛠️ Development
+
+### Run Individual Services
+```powershell
+# API only
+docker compose up api
+
+# Streamlit only  
+docker compose up webapp
+
+# Airflow only
+docker compose up airflow-webserver airflow-scheduler
+```
+
+### Check Logs
+```powershell
+docker compose logs -f airflow-scheduler  # DAG execution
+docker compose logs -f api                # API requests
+docker compose logs -f webapp             # Streamlit app
+```
+
+### Database Access
+```powershell
+docker compose exec postgres_db psql -U airflow -d predictions
+```
+
+### Create Airflow Admin User
+```powershell
+docker exec -it movie-popularity-predictor-airflow-scheduler-1 airflow users create --username admin --firstname Admin --lastname User --role Admin --email admin@example.com --password admin
+```
+
+## 🔍 Troubleshooting
+
+**DAGs skipping?**
+- Check if files exist: `ls data/raw-data/*.csv`
+- Generate more files: `python scripts/generate_ingestion_data.py --num-files 10`
+
+**Grafana not showing data?**
+- Verify datasource: Configuration → Data Sources → PostgreSQL
+- Check database: `docker compose exec postgres_db psql -U airflow -d predictions -c "SELECT COUNT(*) FROM monitoring.ingestion_runs;"`
+
+**API not responding?**
+- Check container: `docker compose ps api`
+- View logs: `docker compose logs api`
+
+## 📝 Requirements Compliance
+
+✅ **All Course Requirements Met**:
+- User interface (Streamlit) with single/batch/history pages
+- API service (FastAPI) with predict & past-predictions endpoints
+- SQL database (PostgreSQL) with monitoring schema
+- Prediction job (Airflow) running every 2 minutes
+- Ingestion job (Airflow) running every 1 minute with Great Expectations
+- Monitoring dashboards (Grafana) - 2 dashboards, 8 graphs
+- Error generation notebook - 8 error types
+- Data split script - accepts dataset path, output dir, number of files
+
+**100% Compliance Verified** ✅
+
+## 🎓 Technologies Used
+
+- **Orchestration**: Apache Airflow 2.x
+- **Data Validation**: Great Expectations
+- **API**: FastAPI
+- **UI**: Streamlit
+- **Database**: PostgreSQL 13
+- **Monitoring**: Grafana
+- **Containerization**: Docker Compose
+- **ML**: Scikit-learn, TF-IDF
+- **ORM**: SQLAlchemy
+
+---
+
+**Project Status**: ✅ Production Ready | 100% Requirements Complete

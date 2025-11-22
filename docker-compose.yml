@@ -53,6 +53,7 @@ services:
       PREDICTIONS_HOST: postgres_db
       PREDICTIONS_USER: airflow
       PREDICTIONS_PASSWORD: airflow
+      PREDICTIONS_PORT: 5432
       PREDICTIONS_DB: predictions
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
@@ -84,6 +85,7 @@ services:
       PREDICTIONS_HOST: postgres_db
       PREDICTIONS_USER: airflow
       PREDICTIONS_PASSWORD: airflow
+      PREDICTIONS_PORT: 5432
       PREDICTIONS_DB: predictions
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
@@ -105,6 +107,8 @@ services:
       dockerfile: Dockerfile.app
     working_dir: /app/app
     command: python train_model.py
+    environment:
+      PYTHONPATH: /app
     volumes:
       - ./app:/app/app
 
@@ -126,7 +130,9 @@ services:
       PREDICTIONS_HOST: postgres_db
       PREDICTIONS_USER: airflow
       PREDICTIONS_PASSWORD: airflow
+      PREDICTIONS_PORT: 5432
       PREDICTIONS_DB: predictions
+      PYTHONPATH: /app
     volumes:
       - ./app:/app/app
     healthcheck:
@@ -160,7 +166,9 @@ services:
       PREDICTIONS_HOST: postgres_db
       PREDICTIONS_USER: airflow
       PREDICTIONS_PASSWORD: airflow
+      PREDICTIONS_PORT: 5432
       PREDICTIONS_DB: predictions
+      PYTHONPATH: /app
     volumes:
       - ./app:/app/app
     healthcheck:
@@ -172,6 +180,22 @@ services:
     depends_on:
       api:
         condition: service_healthy
+      postgres_db:
+        condition: service_started
+
+  grafana:
+    image: grafana/grafana:10.4.5
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_PATHS_PROVISIONING: /etc/grafana/provisioning
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards
+    depends_on:
       postgres_db:
         condition: service_started
 

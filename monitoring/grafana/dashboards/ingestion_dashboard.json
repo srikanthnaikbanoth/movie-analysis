@@ -1,0 +1,96 @@
+{
+  "id": null,
+  "uid": "ingestion-quality",
+  "title": "Ingested Data Quality",
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-12h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Invalid Row Percentage",
+      "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": { "lineWidth": 2 },
+          "thresholds": {
+            "mode": "percentage",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 10 },
+              { "color": "red", "value": 25 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT created_at AS time, CASE WHEN total_rows = 0 THEN 0 ELSE invalid_rows::numeric / NULLIF(total_rows,0) * 100 END AS invalid_pct FROM monitoring.ingestion_runs WHERE $__timeFilter(created_at) ORDER BY created_at",
+          "datasource": { "type": "postgres", "uid": "postgres-monitoring" }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Rows Ingested per Run",
+      "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": { "lineWidth": 1 }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "B",
+          "format": "time_series",
+          "rawSql": "SELECT created_at AS time, total_rows AS rows_ingested FROM monitoring.ingestion_runs WHERE $__timeFilter(created_at) ORDER BY created_at",
+          "datasource": { "type": "postgres", "uid": "postgres-monitoring" }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "bargauge",
+      "title": "Issue Counts by Severity",
+      "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
+      "targets": [
+        {
+          "refId": "C",
+          "format": "table",
+          "rawSql": "SELECT issue.severity AS metric, SUM(issue.occurrences) AS value FROM monitoring.data_quality_issues issue JOIN monitoring.ingestion_runs run ON run.id = issue.ingestion_run_id WHERE $__timeFilter(run.created_at) GROUP BY issue.severity ORDER BY value DESC",
+          "datasource": { "type": "postgres", "uid": "postgres-monitoring" }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "High Criticality Files (Last 2h)",
+      "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
+      "options": { "reduceOptions": { "calcs": ["last"], "fields": "" } },
+      "fieldConfig": {
+        "defaults": { "unit": "short" },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "D",
+          "format": "table",
+          "rawSql": "SELECT COUNT(*) AS value FROM monitoring.ingestion_runs WHERE criticality = 'high' AND created_at >= now() - interval '2 hours'",
+          "datasource": { "type": "postgres", "uid": "postgres-monitoring" }
+        }
+      ]
+    }
+  ],
+  "templating": { "list": [] }
+}

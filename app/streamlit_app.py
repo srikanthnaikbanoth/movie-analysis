@@ -1,14 +1,15 @@
-import streamlit as st
-import requests
-import pandas as pd
-import psycopg2
-from io import StringIO
 import os
+from datetime import datetime, timedelta
+from typing import List, Dict
+
+import pandas as pd
+import requests
+import streamlit as st
 
 
 API_BASE_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
-FASTAPI_URL = f"{API_BASE_URL}/predict"
-# Allow the API request timeout to be configured via env var
+FASTAPI_PREDICT_URL = f"{API_BASE_URL}/predict"
+FASTAPI_HISTORY_URL = f"{API_BASE_URL}/past-predictions"
 API_TIMEOUT = float(os.getenv("API_TIMEOUT_SECONDS", "20"))
 
 st.set_page_config(
@@ -16,37 +17,30 @@ st.set_page_config(
     layout="wide"
 )
 
-@st.cache_resource
-def init_connection():
-    try:
-        host = os.getenv("PREDICTIONS_HOST", os.getenv("POSTGRES_HOST"))
-        dbname = os.getenv("PREDICTIONS_DB", os.getenv("POSTGRES_DB"))
-        user = os.getenv("PREDICTIONS_USER", os.getenv("POSTGRES_USER"))
-        password = os.getenv("PREDICTIONS_PASSWORD", os.getenv("POSTGRES_PASSWORD"))
-        port = os.getenv("PREDICTIONS_PORT", os.getenv("POSTGRES_PORT", 5432))
-        conn = psycopg2.connect(host=host, dbname=dbname, user=user, password=password, port=port)
-        return conn
-    except (psycopg2.OperationalError, Exception) as e:
-        st.error(f"Error connecting to PostgreSQL database: {e}")
-        st.info("Please check the POSTGRES environment variables in your docker-compose.yml file.")
-        return None
+def _call_predict_api(records: List[Dict], source: str = "webapp", file_name: str | None = None):
+    payload = {"source": source, "records": records}
+    if file_name:
+        payload["file_name"] = file_name
+    response = requests.post(FASTAPI_PREDICT_URL, json=payload, timeout=API_TIMEOUT)
+    return response
 
 
-@st.cache_data(ttl=600)
-def fetch_prediction_history(_conn):
-    if _conn is None:
-        return pd.DataFrame()
-    with _conn.cursor() as cur:
-        cur.execute("SELECT prediction_time, overview, vote_average, vote_count, predicted_popularity FROM prediction_history ORDER BY prediction_time DESC LIMIT 100;")
-        rows = cur.fetchall()
-        columns = [desc[0] for desc in cur.description]
-        return pd.DataFrame(rows, columns=columns)
-
-
-conn = init_connection()
+@st.cache_data(ttl=300)
+def fetch_prediction_history(start_iso: str | None, end_iso: str | None, source: str, limit: int = 200):
+    params = {"limit": limit, "source": source}
+    if start_iso:
+        params["start_date"] = start_iso
+    if end_iso:
+        params["end_date"] = end_iso
+    response = requests.get(FASTAPI_HISTORY_URL, params=params, timeout=API_TIMEOUT)
+    if response.status_code != 200:
+        raise RuntimeError(response.text)
+    body = response.json()
+    return pd.DataFrame(body.get("items", []))
 
 
 st.title("Movie Popularity Predictor")
+st.caption("FastAPI backend • Streamlit frontend • PostgreSQL storage")
 st.markdown("---")
 
 tab1, tab2, tab3 = st.tabs(["Single Prediction", "Batch Prediction", "Prediction History"])
@@ -71,12 +65,18 @@ with tab1:
         if not overview_text:
             st.error("Please provide a movie overview.")
         else:
-            payload = {"overview": overview_text, "vote_average": vote_average, "vote_count": vote_count}
+            record = [{"overview": overview_text, "vote_average": vote_average, "vote_count": vote_count}]
             try:
-                response = requests.post(FASTAPI_URL, json=payload, timeout=API_TIMEOUT)
+                response = _call_predict_api(record, source="webapp")
                 if response.status_code == 200:
                     result = response.json()
-                    st.metric("Predicted Popularity Score", f"{result.get('predicted_popularity'):.4f} ")
+                    summary = result.get("summary", {})
+                    st.success(f"Request ID: {result.get('request_id')}")
+                    st.metric("Predicted Popularity", f"{result.get('predicted_popularity', 0):.4f}")
+                    df = pd.DataFrame(result.get("predictions", []))
+                    if not df.empty:
+                        st.dataframe(df[["overview", "vote_average", "vote_count", "predicted_popularity"]])
+                        st.caption(f"Mean: {summary.get('mean_prediction', 0):.4f}  •  Max: {summary.get('max_prediction', 0):.4f}  •  Min: {summary.get('min_prediction', 0):.4f}")
                 else:
                     st.error(f"Error calling API. Status: {response.status_code}")
                     st.json(response.json())
@@ -100,37 +100,52 @@ with tab2:
             else:
                 st.success("CSV file validated!")
                 if st.button("Run Batch Prediction"):
-                    predictions = []
-                    progress_bar = st.progress(0, text="Starting...")
-                    for index, row in df.iterrows():
-                        payload = row.to_dict()
-                        try:
-                            response = requests.post(FASTAPI_URL, json=payload, timeout=API_TIMEOUT)
-                            predictions.append(response.json().get('predicted_popularity') if response.status_code == 200 else None)
-                        except requests.RequestException:
-                            predictions.append(None)
-                        progress_bar.progress((index + 1) / len(df), text=f"Processing movie {index + 1}/{len(df)}")
-                    df['predicted_popularity'] = predictions
-                    st.dataframe(df)
-                    st.download_button("Download results", df.to_csv(index=False).encode('utf-8'), 'prediction_results.csv', 'text/csv')
+                    try:
+                        records = df[['overview', 'vote_average', 'vote_count']].to_dict(orient='records')
+                        response = _call_predict_api(records, source="webapp", file_name=getattr(uploaded_file, 'name', None))
+                        if response.status_code != 200:
+                            st.error(f"Batch prediction failed: {response.status_code}")
+                            st.json(response.json())
+                        else:
+                            body = response.json()
+                            result_df = pd.DataFrame(body.get('predictions', []))
+                            st.success(f"Processed {len(result_df)} rows | Request ID: {body.get('request_id')}")
+                            st.dataframe(result_df)
+                            st.download_button(
+                                "Download results",
+                                result_df.to_csv(index=False).encode('utf-8'),
+                                'prediction_results.csv',
+                                'text/csv'
+                            )
+                    except requests.exceptions.RequestException as exc:
+                        st.error(f"API call failed: {exc}")
         except Exception as e:
             st.error(f"Error processing file: {e}")
 
 
 with tab3:
     st.header("View Past Predictions")
-    if st.button("Refresh History"):
-        st.cache_data.clear()
-        st.rerun()
+    default_end = datetime.utcnow()
+    default_start = default_end - timedelta(days=7)
+    col_start, col_end, col_source = st.columns([1, 1, 1])
+    with col_start:
+        start_date = st.date_input("Start date", default_start.date())
+    with col_end:
+        end_date = st.date_input("End date", default_end.date())
+    with col_source:
+        source_filter = st.selectbox("Prediction source", ["all", "webapp", "scheduled", "api"])
 
-    if conn:
-        history_df = fetch_prediction_history(conn)
-        if not history_df.empty:
-            st.dataframe(history_df, use_container_width=True)
-        else:
-            st.info("No prediction history found. Make a prediction in the first tab to see it here!")
-    else:
-        st.warning("Could not display history because the database connection failed. Check service logs.")
+    if st.button("Fetch History"):
+        start_iso = datetime.combine(start_date, datetime.min.time()).isoformat()
+        end_iso = datetime.combine(end_date, datetime.max.time()).isoformat()
+        try:
+            history_df = fetch_prediction_history(start_iso, end_iso, source_filter)
+            if history_df.empty:
+                st.info("No prediction history found for the selected filters.")
+            else:
+                st.dataframe(history_df, use_container_width=True)
+        except Exception as exc:
+            st.error(f"Unable to load past predictions: {exc}")
 
 st.markdown("---")
 st.caption("Backend: FastAPI | Frontend: Streamlit | Database: PostgreSQL")
