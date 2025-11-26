@@ -1,0 +1,65 @@
+version: '3.8'
+
+services:
+  # 1. PostgreSQL Metadata Database (Your existing service)
+  postgres_db:
+    image: postgres:14
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432" # Optional: only needed if you want to connect from the host directly
+
+  # 2. Airflow Webserver
+  airflow-webserver:
+    image: apache/airflow:2.8.1-python3.11 # Use a specific, recent Airflow image
+    restart: always
+    build: .  # Build a custom image if you need extra packages (like psycopg2)
+    # The default entrypoint will run 'webserver' command
+    command: webserver
+    ports:
+      - "8080:8080"
+    environment:
+      # Airflow Configuration
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+      # Database connection string pointing to the postgres_db service
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres_db:5432/${POSTGRES_DB}
+    volumes:
+      # Mount dags and scripts into the container
+      - ./dags:/opt/airflow/dags:rw
+      - ./scripts:/opt/airflow/scripts:ro
+      - ./app:/opt/airflow/app:ro # Mount app for model files/API calls if needed
+      - airflow_logs:/opt/airflow/logs
+    depends_on:
+      - postgres_db # Webserver waits for the DB to be ready
+
+  # 3. Airflow Scheduler
+  airflow-scheduler:
+    image: apache/airflow:2.8.1-python3.11 # Must match the webserver image
+    restart: always
+    build: .
+    # The default entrypoint will run 'scheduler' command
+    command: scheduler
+    environment:
+      # Inherit all environment variables from webserver
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres_db:5432/${POSTGRES_DB}
+    volumes:
+      - ./dags:/opt/airflow/dags:rw
+      - ./scripts:/opt/airflow/scripts:ro
+      - ./app:/opt/airflow/app:ro
+      - airflow_logs:/opt/airflow/logs
+    depends_on:
+      - postgres_db
+
+volumes:
+  postgres_data:
+  airflow_logs:

@@ -1,0 +1,25 @@
+# Core data/API libraries
+pandas
+scipy
+scikit-learn
+nltk
+joblib
+requests
+python-dotenv
+
+# FastAPI and Webapp
+fastapi[all]
+uvicorn
+streamlit
+
+# PostgreSQL database connector
+psycopg2-binary
+
+# Airflow (Ensure you select a stable version compatible with your Python)
+apache-airflow==2.7.2  # Or a recent stable version
+
+# ... other requirements ...
+pendulum==2.1.2  # A stable, older version often works better with some Airflow 2.x releases
+apache-airflow==2.7.2
+# ...
+flask-session
