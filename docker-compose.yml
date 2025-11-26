@@ -21,7 +21,7 @@ services:
       dockerfile: Dockerfile.airflow
     user: "50000"
     command: >
-      bash -c "/opt/airflow/scripts/wait-for-postgres.sh postgres_db 'airflow db init'"
+      bash -c "/opt/airflow/scripts/wait-for-postgres.sh postgres_db && airflow db init && (airflow users create --username admin --firstname Admin --lastname User --role Admin --email admin@example.com --password admin || true)"
     environment:
       POSTGRES_USER: airflow
       POSTGRES_PASSWORD: airflow
@@ -111,6 +111,7 @@ services:
       PYTHONPATH: /app
     volumes:
       - ./app:/app/app
+      - ./movies.csv:/app/app/movies.csv
 
   # FastAPI Application Service
   api:
@@ -135,6 +136,7 @@ services:
       PYTHONPATH: /app
     volumes:
       - ./app:/app/app
+      - ./movies.csv:/app/app/movies.csv
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8000/ >/dev/null || exit 1"]
       interval: 10s
@@ -171,6 +173,7 @@ services:
       PYTHONPATH: /app
     volumes:
       - ./app:/app/app
+      - ./movies.csv:/app/app/movies.csv
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8501/ >/dev/null || exit 1"]
       interval: 10s

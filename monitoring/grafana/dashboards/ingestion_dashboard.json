@@ -12,6 +12,7 @@
       "id": 1,
       "type": "timeseries",
       "title": "Invalid Row Percentage",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
       "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
       "fieldConfig": {
         "defaults": {
@@ -41,6 +42,7 @@
       "id": 2,
       "type": "timeseries",
       "title": "Rows Ingested per Run",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
       "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
       "fieldConfig": {
         "defaults": {
@@ -62,6 +64,7 @@
       "id": 3,
       "type": "bargauge",
       "title": "Issue Counts by Severity",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
       "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
       "targets": [
         {
@@ -76,6 +79,7 @@
       "id": 4,
       "type": "stat",
       "title": "High Criticality Files (Last 2h)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
       "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
       "options": { "reduceOptions": { "calcs": ["last"], "fields": "" } },
       "fieldConfig": {

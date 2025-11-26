@@ -1,17 +1,20 @@
 {
-  "dashboard": {
-    "title": "Ingestion Data Quality Monitoring",
-    "tags": ["ingestion", "data-quality", "monitoring"],
-    "timezone": "browser",
-    "schemaVersion": 16,
-    "version": 0,
-    "refresh": "10s",
-    "panels": [
+  "id": null,
+  "uid": "ingestion-quality-monitoring",
+  "title": "Ingestion Data Quality Monitoring",
+  "tags": ["ingestion", "data-quality", "monitoring"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
       {
         "id": 1,
         "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
         "type": "timeseries",
         "title": "Valid vs Invalid Data Samples (Last 10 min)",
+        "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
         "targets": [{
           "rawSql": "SELECT\n  created_at as time,\n  valid_rows,\n  invalid_rows\nFROM monitoring.ingestion_runs\nWHERE created_at > NOW() - INTERVAL '10 minutes'\nORDER BY created_at",
           "format": "time_series"
@@ -39,6 +42,7 @@
         "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
         "type": "bargauge",
         "title": "Data Quality Issues by Type (Last 10 min)",
+        "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
         "targets": [{
           "rawSql": "SELECT\n  dqi.issue_type,\n  SUM(dqi.occurrences) as count\nFROM monitoring.data_quality_issues dqi\nJOIN monitoring.ingestion_runs ir ON dqi.ingestion_run_id = ir.id\nWHERE ir.created_at > NOW() - INTERVAL '10 minutes'\nGROUP BY dqi.issue_type\nORDER BY count DESC",
           "format": "table"
@@ -66,6 +70,7 @@
         "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
         "type": "stat",
         "title": "Data Quality Criticality Distribution (Last 30 min)",
+        "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
         "targets": [{
           "rawSql": "SELECT\n  criticality,\n  COUNT(*) as count\nFROM monitoring.ingestion_runs\nWHERE created_at > NOW() - INTERVAL '30 minutes'\nGROUP BY criticality",
           "format": "table"
@@ -97,6 +102,7 @@
         "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
         "type": "timeseries",
         "title": "Ingestion Success Rate % (Last Hour)",
+        "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
         "targets": [{
           "rawSql": "SELECT\n  DATE_TRUNC('minute', created_at) as time,\n  (SUM(CASE WHEN status = 'passed' THEN 1 ELSE 0 END)::float / COUNT(*)::float * 100) as success_rate\nFROM monitoring.ingestion_runs\nWHERE created_at > NOW() - INTERVAL '1 hour'\nGROUP BY time\nORDER BY time",
           "format": "time_series"
@@ -117,5 +123,6 @@
         }
       }
     ]
-  }
+  },
+  "templating": { "list": [] }
 }

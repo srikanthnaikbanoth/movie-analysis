@@ -1,17 +1,20 @@
 {
-  "dashboard": {
-    "title": "Model Drift & Prediction Monitoring",
-    "tags": ["ml", "drift", "predictions", "monitoring"],
-    "timezone": "browser",
-    "schemaVersion": 16,
-    "version": 0,
-    "refresh": "10s",
-    "panels": [
+  "id": null,
+  "uid": "model-drift-monitoring",
+  "title": "Model Drift & Prediction Monitoring",
+  "tags": ["ml", "drift", "predictions", "monitoring"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
       {
         "id": 1,
         "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
         "type": "timeseries",
         "title": "Average Predicted Popularity (Last 10 min)",
+        "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
         "targets": [{
           "rawSql": "SELECT\n  DATE_TRUNC('minute', prediction_time) as time,\n  AVG(predicted_popularity) as avg_prediction\nFROM prediction_history\nWHERE prediction_time > NOW() - INTERVAL '10 minutes'\nGROUP BY time\nORDER BY time",
           "format": "time_series"
@@ -47,6 +50,7 @@
         "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
         "type": "histogram",
         "title": "Prediction Distribution (Last 30 min)",
+        "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
         "targets": [{
           "rawSql": "SELECT predicted_popularity\nFROM prediction_history\nWHERE prediction_time > NOW() - INTERVAL '30 minutes'",
           "format": "table"
@@ -73,6 +77,7 @@
         "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
         "type": "timeseries",
         "title": "Input Feature Drift: Vote Average (Last Hour)",
+        "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
         "targets": [{
           "rawSql": "SELECT\n  DATE_TRUNC('minute', prediction_time) as time,\n  AVG(vote_average) as avg_vote_average,\n  STDDEV(vote_average) as stddev_vote_average\nFROM prediction_history\nWHERE prediction_time > NOW() - INTERVAL '1 hour'\nGROUP BY time\nORDER BY time",
           "format": "time_series"
@@ -107,6 +112,7 @@
         "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
         "type": "stat",
         "title": "Prediction Volume by Source (Last 30 min)",
+        "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
         "targets": [{
           "rawSql": "SELECT\n  source,\n  COUNT(*) as count\nFROM prediction_history\nWHERE prediction_time > NOW() - INTERVAL '30 minutes'\nGROUP BY source",
           "format": "table"
@@ -130,5 +136,6 @@
         }
       }
     ]
-  }
+  },
+  "templating": { "list": [] }
 }

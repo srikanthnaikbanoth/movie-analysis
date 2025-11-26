@@ -12,6 +12,7 @@
       "id": 5,
       "type": "timeseries",
       "title": "Rows Predicted per File",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
       "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
       "fieldConfig": {
         "defaults": {
@@ -33,6 +34,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "API Latency (ms)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
       "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
       "fieldConfig": {
         "defaults": {
@@ -62,6 +64,7 @@
       "id": 7,
       "type": "piechart",
       "title": "Run Status Distribution",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
       "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
       "options": { "legend": { "displayMode": "table", "placement": "right" } },
       "targets": [
@@ -77,6 +80,7 @@
       "id": 8,
       "type": "stat",
       "title": "Failures (Last 6h)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
       "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
       "fieldConfig": {
         "defaults": { "unit": "short" },

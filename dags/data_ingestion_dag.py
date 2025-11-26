@@ -123,7 +123,7 @@ def _evaluate_rows(df: pd.DataFrame) -> Dict[str, Any]:
 
     if "runtime" in df.columns:
         mask = df["runtime"].fillna(0) <= 0
-        result = ge_df.expect_column_values_to_be_greater_than("runtime", 0, result_format="SUMMARY").to_json_dict()
+        result = ge_df.expect_column_values_to_be_between("runtime", min_value=0, max_value=None, result_format="SUMMARY").to_json_dict()
         register_issue("runtime", _boolean_mask(mask), result)
 
     if "release_date" in df.columns:
