@@ -118,25 +118,4 @@ mkdir -p ./logs ./plugins
 sudo chown -R 50000:50000 ./logs ./plugins ./dags
 
 How to Run
-Once the setup is complete, you can start the entire application stack with a single command.
-
-Build and start the services:
-Run the following command from the root of the project directory. The --build flag ensures that the Docker images are built from your Dockerfiles.
-
-docker-compose up --build
-
-To stop the application:
-Press Ctrl + C in the terminal, and then run:
-
-docker-compose down
-
-Accessing the Services
-Once the containers are running, you can access the different parts of the application:
-
-Apache Airflow UI: http://localhost:8080
-
-(The default login is airflow / airflow)
-
-FastAPI (API Docs): http://localhost:8000/docs
-
-Streamlit Web App: http://localhost:8501
+Once the setup is complete, you can start the entire application stack wi
