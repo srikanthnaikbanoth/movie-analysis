@@ -20,9 +20,14 @@ def split_movies_csv(movies_file: Path, output_folder: Path, num_parts: int = 5)
         print(f"Error: {movies_file} not found!")
         sys.exit(1)
     
-    # Read the main CSV
+    # Read the main CSV with error handling for malformed lines
     print(f"Reading {movies_file}...")
-    df = pd.read_csv(movies_file)
+    try:
+        df = pd.read_csv(movies_file, on_bad_lines='skip', engine='python')
+    except Exception as e:
+        print(f"Error reading CSV with python engine: {e}")
+        print("Trying with default engine and error skipping...")
+        df = pd.read_csv(movies_file, on_bad_lines='warn')
     print(f"Total rows: {len(df)}")
     
     # Split into parts

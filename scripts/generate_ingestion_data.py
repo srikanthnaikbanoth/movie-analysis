@@ -52,7 +52,7 @@ def main():
     if not source_path.exists():
         raise FileNotFoundError(f"Source dataset not found at {source_path}")
 
-    df = pd.read_csv(source_path)
+    df = pd.read_csv(source_path, on_bad_lines='skip')
     df = df.sample(frac=1, random_state=args.seed).reset_index(drop=True)
     chunks = chunk_dataframe(df, args.num_files)
 

@@ -162,12 +162,22 @@ def _render_report(file_name: str, expectation_results: List[Dict[str, Any]], is
     VALIDATION_REPORTS_FOLDER.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
     out_path = VALIDATION_REPORTS_FOLDER / f"validation_{Path(file_name).stem}_{timestamp}.html"
-    rows = "".join(
-        f"<tr><td>{idx + 1}</td><td>{res['expectation_config']['expectation_type']}</td>"
-        f"<td>{'✅' if res['success'] else '❌'}</td>"
-        f"<td>{res.get('result', {}).get('unexpected_percent', 0):.2f}%</td></tr>"
-        for idx, res in enumerate(expectation_results)
-    )
+    # Build expectation summary rows - skip any None values
+    report_rows = []
+    for idx, res in enumerate(expectation_results):
+        try:
+            if res and res.get('expectation_config'):
+                exp_type = str(res.get('expectation_config', {}).get('expectation_type', 'N/A'))
+                success = '✅' if res.get('success', False) else '❌'
+                unexpected_pct = (res.get('result') or {}).get('unexpected_percent', 0)
+                report_rows.append(
+                    f"<tr><td>{idx + 1}</td><td>{exp_type}</td>"
+                    f"<td>{success}</td><td>{unexpected_pct:.2f}%</td></tr>"
+                )
+        except Exception as e:
+            print(f"Skipping result {idx} due to error: {e}")
+            continue
+    rows = "".join(report_rows)
     issue_rows = "".join(
         f"<li><strong>{issue['severity'].upper()}</strong>: {issue['description']} - {issue['affected_rows']} rows ({issue['percentage']}%)</li>"
         for issue in issues
@@ -212,20 +222,53 @@ def _send_teams_alert(summary: Dict[str, Any]) -> None:
     if not webhook:
         print("TEAMS_WEBHOOK_URL not set; skipping Teams alert. Summary:", json.dumps(summary, indent=2))
         return
+    
+    # Professional formatted message for Teams
+    criticality_indicator = {
+        "high": "HIGH",
+        "medium": "MEDIUM", 
+        "low": "LOW"
+    }.get(summary['criticality'].lower(), "UNKNOWN")
+    
+    # Calculate percentage
+    pct = (summary['invalid_rows'] / summary['total_rows'] * 100) if summary['total_rows'] > 0 else 0
+    
+    # Format report URL - convert to Windows local path
+    report_url = summary['report_url']
+    # Extract just the filename
+    report_filename = Path(report_url).name
+    
+    # Create a file:// URL for Windows local access
+    # This assumes reports are saved to c:\Users\saira\Desktop\movie-popularity-predictorr\data\validation-reports\
+    windows_path = f"file:///c:/Users/saira/Desktop/movie-popularity-predictorr/data/validation-reports/{report_filename}"
+    
+    # Simple text format for Teams
     message = (
-        f"File **{summary['file_name']}** processed with status **{summary['status'].upper()}**.\n"
-        f"Criticality: {summary['criticality'].title()} | Invalid rows: {summary['invalid_rows']} out of {summary['total_rows']}.\n"
-        f"Validation report: {summary['report_url']}"
+        f"DATA QUALITY ALERT\n"
+        f"==========================================\n\n"
+        f"Criticality: {criticality_indicator}\n"
+        f"File Name: {summary['file_name']}\n"
+        f"Validation Status: FAILED\n\n"
+        f"Data Quality Metrics:\n"
+        f"  - Total Rows: {summary['total_rows']}\n"
+        f"  - Invalid Rows: {summary['invalid_rows']}\n"
+        f"  - Failure Rate: {pct:.1f}%\n\n"
+        f"View Validation Report:\n{windows_path}\n\n"
+        f"Automated alert from Movie Popularity Predictor Pipeline"
     )
-    payload = {
-        "title": "Data Ingestion Validation Alert",
-        "text": message,
-    }
+    
+    payload = {"text": message}
+    
     try:
+        print(f"Sending Teams alert for {summary['file_name']} with criticality {summary['criticality']}...")
         response = requests.post(webhook, json=payload, timeout=10)
+        print(f"Response status: {response.status_code}")
         response.raise_for_status()
+        print(f"✅ Teams alert sent successfully!")
     except Exception as exc:
-        print(f"Warning: failed to send Teams alert: {exc}")
+        print(f"❌ Warning: failed to send Teams alert: {exc}")
+        import traceback
+        traceback.print_exc()
 
 
 def _criticality(total_rows: int, invalid_rows: int) -> str:
