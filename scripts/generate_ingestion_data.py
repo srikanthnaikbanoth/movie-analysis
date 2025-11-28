@@ -18,7 +18,7 @@ def parse_args() -> argparse.Namespace:
         default="data/raw-data",
         help="Directory where generated files will be written.",
     )
-    parser.add_argument("--num-files", type=int, default=10, help="Number of files to generate.")
+    parser.add_argument("--num-files", type=int, default=50, help="Number of files to generate (default: 50).")
     parser.add_argument("--seed", type=int, default=42, help="Random seed for shuffling rows.")
     return parser.parse_args()
 
@@ -52,14 +52,31 @@ def main():
     if not source_path.exists():
         raise FileNotFoundError(f"Source dataset not found at {source_path}")
 
+    print(f"Loading dataset from {source_path}...")
     df = pd.read_csv(source_path, on_bad_lines='skip')
+    print(f"Loaded {len(df)} rows with {len(df.columns)} columns.")
+    
+    # Shuffle the dataset
     df = df.sample(frac=1, random_state=args.seed).reset_index(drop=True)
+    
+    # Split into chunks
+    print(f"\nSplitting into {args.num_files} clean files...")
     chunks = chunk_dataframe(df, args.num_files)
 
     for idx, chunk in enumerate(chunks, start=1):
         out_file = output_dir / f"raw_movies_{idx:03d}.csv"
         chunk.to_csv(out_file, index=False)
-        print(f"Created {out_file} with {len(chunk)} rows.")
+        print(f"✓ Created {out_file.name}: {len(chunk)} rows")
+    
+    print(f"\n{'='*60}")
+    print(f"CLEAN DATA GENERATION COMPLETE")
+    print(f"{'='*60}")
+    print(f"Total files created: {args.num_files}")
+    print(f"Total rows: {len(df)}")
+    print(f"Output directory: {output_dir.absolute()}")
+    print(f"\nNote: Use generate_data_issues.ipynb to create")
+    print(f"error samples with intentional data quality issues.")
+    print(f"{'='*60}")
 
 
 if __name__ == "__main__":

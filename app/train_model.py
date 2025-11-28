@@ -46,7 +46,7 @@ def clean_text(text: Optional[str]) -> str:
 def train_model() -> Tuple[str, str]:
     print("--- Starting Model Training Process ---")
     try:
-        df = pd.read_csv(SOURCE_DATA_PATH)
+        df = pd.read_csv(SOURCE_DATA_PATH, on_bad_lines='skip')
     except FileNotFoundError as exc:
         raise TrainingError(f"Source data file not found at '{SOURCE_DATA_PATH}'.") from exc
 

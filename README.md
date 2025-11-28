@@ -2,7 +2,7 @@
 
 A complete MLOps pipeline for predicting movie popularity with data ingestion, validation, model serving, and real-time monitoring.
 
-## 📋 Table of Contents
+## Table of Contents
 - [Project Overview](#project-overview)
 - [Architecture](#architecture)
 - [Technology Stack](#technology-stack)
@@ -14,7 +14,7 @@ A complete MLOps pipeline for predicting movie popularity with data ingestion, v
 - [Testing the Pipeline](#testing-the-pipeline)
 - [Troubleshooting](#troubleshooting)
 
-## 🎯 Project Overview
+## Project Overview
 
 End-to-end machine learning system featuring:
 
@@ -26,7 +26,7 @@ End-to-end machine learning system featuring:
 - **Real-time Monitoring**: 4 Grafana dashboards tracking data quality, prediction performance, and model drift
 - **Automated Predictions**: Scheduled DAG processes validated data and saves predictions
 
-## 🏗️ Architecture
+## Architecture
 
 **Microservices:**
 - `postgres_db`: PostgreSQL database (Airflow metadata + predictions)
@@ -39,7 +39,7 @@ End-to-end machine learning system featuring:
 - `webapp`: Streamlit UI (port 8502)
 - `grafana`: Monitoring dashboards (port 3000)
 
-## 🛠️ Technology Stack
+## Technology Stack
 
 - **Orchestration**: Apache Airflow 2.7
 - **Data Validation**: Great Expectations
@@ -51,7 +51,7 @@ End-to-end machine learning system featuring:
 - **ML**: Scikit-learn, NLTK (TF-IDF)
 - **Containerization**: Docker & Docker Compose
 
-## ⚙️ Prerequisites
+## Prerequisites
 
 Before running this project, ensure you have:
 
@@ -66,7 +66,7 @@ Before running this project, ensure you have:
    - Power Automate workflow with webhook URL
    - Channel configured for data quality alerts
 
-## 🚀 Local Setup Instructions
+## Local Setup Instructions
 
 ### Step 1: Clone the Repository
 
@@ -121,7 +121,7 @@ jupyter notebook scripts/generate_data_issues.ipynb
 New-Item -ItemType Directory -Force -Path .\logs, .\plugins, .\data\raw-data, .\data\good-data, .\data\bad-data, .\data\ingested-archive, .\data\validation-reports
 ```
 
-## 🎬 Running the Application
+## Running the Application
 
 ### Start All Services
 
@@ -166,7 +166,7 @@ docker compose down
 docker compose down -v
 ```
 
-## 🌐 Accessing the Services
+## Accessing the Services
 
 Once all containers are running:
 
@@ -177,7 +177,7 @@ Once all containers are running:
 | **FastAPI** | http://localhost:8000/docs | None | Swagger UI for API testing |
 | **Grafana** | http://localhost:3000 | Username: `admin`<br>Password: `admin` | Data quality & model monitoring dashboards |
 
-## 📁 Project Structure
+## Project Structure
 
 ```
 movie-popularity-predictorr/
@@ -215,7 +215,7 @@ movie-popularity-predictorr/
 └── .env                         # Environment variables
 ```
 
-## 🧪 Testing the Pipeline
+## Testing the Pipeline
 
 ### 1. Verify Airflow DAGs
 
@@ -274,7 +274,7 @@ Copy-Item data\raw-data\raw_movies_001.csv data\raw-data\test_file.csv
    - **Model Drift**: Prediction distributions, feature drift
    - **Data Quality**: Real-time validation metrics
 
-## 🔧 Troubleshooting
+## Troubleshooting
 
 ### Issue: Containers won't start
 
@@ -339,7 +339,7 @@ docker system prune -a --volumes
 Remove-Item -Recurse -Force .\logs\*
 ```
 
-## 📊 Default DAG Schedules
+## Default DAG Schedules
 
 - **Data Ingestion**: `*/1 * * * *` (every 1 minute)
 - **Predictions**: `*/2 * * * *` (every 2 minutes)
@@ -353,7 +353,7 @@ Then restart Airflow:
 docker compose restart airflow-scheduler airflow-webserver
 ```
 
-## 📝 Development Notes
+## Development Notes
 
 - **Model retraining**: Run `docker compose run --rm app-init`
 - **Database reset**: `docker compose down -v && docker compose up -d`

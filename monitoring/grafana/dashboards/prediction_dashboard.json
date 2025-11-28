@@ -66,12 +66,26 @@
       "title": "Run Status Distribution",
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
       "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
-      "options": { "legend": { "displayMode": "table", "placement": "right" } },
+      "options": { 
+        "legend": { "displayMode": "table", "placement": "right", "values": ["value", "percent"] },
+        "pieType": "pie",
+        "displayLabels": ["name", "percent"],
+        "reduceOptions": {
+          "values": false,
+          "fields": "",
+          "calcs": ["lastNotNull"]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "transformations": [],
       "targets": [
         {
           "refId": "C",
-          "format": "table",
-          "rawSql": "SELECT status AS metric, COUNT(*) AS value FROM monitoring.prediction_runs WHERE $__timeFilter(created_at) GROUP BY status",
+          "format": "time_series",
+          "rawSql": "SELECT NOW() as time, COUNT(*) as value, status as metric FROM monitoring.prediction_runs WHERE created_at >= NOW() - INTERVAL '12 hours' GROUP BY status ORDER BY status",
           "datasource": { "type": "postgres", "uid": "postgres-monitoring" }
         }
       ]

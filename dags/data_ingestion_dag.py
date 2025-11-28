@@ -233,31 +233,63 @@ def _send_teams_alert(summary: Dict[str, Any]) -> None:
     # Calculate percentage
     pct = (summary['invalid_rows'] / summary['total_rows'] * 100) if summary['total_rows'] > 0 else 0
     
-    # Format report URL - convert to Windows local path
+    # Format report URL
     report_url = summary['report_url']
-    # Extract just the filename
     report_filename = Path(report_url).name
     
-    # Create a file:// URL for Windows local access
-    # This assumes reports are saved to c:\Users\saira\Desktop\movie-popularity-predictorr\data\validation-reports\
-    windows_path = f"file:///c:/Users/saira/Desktop/movie-popularity-predictorr/data/validation-reports/{report_filename}"
+    # Create HTTP URL for clickable link (assumes report server running on port 8888)
+    http_url = f"http://localhost:8888/{report_filename}"
     
-    # Simple text format for Teams
-    message = (
-        f"DATA QUALITY ALERT\n"
-        f"==========================================\n\n"
-        f"Criticality: {criticality_indicator}\n"
-        f"File Name: {summary['file_name']}\n"
-        f"Validation Status: FAILED\n\n"
-        f"Data Quality Metrics:\n"
-        f"  - Total Rows: {summary['total_rows']}\n"
-        f"  - Invalid Rows: {summary['invalid_rows']}\n"
-        f"  - Failure Rate: {pct:.1f}%\n\n"
-        f"View Validation Report:\n{windows_path}\n\n"
-        f"Automated alert from Movie Popularity Predictor Pipeline"
-    )
+    # Also create file path for reference
+    windows_path = f"C:\\Users\\saira\\Desktop\\movie-popularity-predictorr\\data\\validation-reports\\{report_filename}"
     
-    payload = {"text": message}
+    # Check if this is a Power Automate webhook (contains powerplatform.com)
+    is_power_automate = 'powerplatform.com' in webhook
+    
+    if is_power_automate:
+        # Power Automate format - simple JSON payload with HTTP URL
+        payload = {
+            "criticality": criticality_indicator,
+            "fileName": summary['file_name'],
+            "status": "FAILED",
+            "totalRows": summary['total_rows'],
+            "invalidRows": summary['invalid_rows'],
+            "failureRate": f"{pct:.1f}%",
+            "reportUrl": http_url,
+            "reportFileName": report_filename,
+            "reportFolder": "data\\validation-reports"
+        }
+    else:
+        # MessageCard format for native Teams webhooks with clickable links
+        payload = {
+            "@type": "MessageCard",
+            "@context": "https://schema.org/extensions",
+            "themeColor": "FF0000" if summary['criticality'].lower() == "high" else ("FFA500" if summary['criticality'].lower() == "medium" else "00FF00"),
+            "summary": f"Data Quality Alert - {criticality_indicator}",
+            "sections": [
+                {
+                    "activityTitle": "Data Quality Alert",
+                    "activitySubtitle": f"Criticality: {criticality_indicator}",
+                    "facts": [
+                        {"name": "File Name", "value": summary['file_name']},
+                        {"name": "Validation Status", "value": "FAILED"},
+                        {"name": "Total Rows", "value": str(summary['total_rows'])},
+                        {"name": "Invalid Rows", "value": str(summary['invalid_rows'])},
+                        {"name": "Failure Rate", "value": f"{pct:.1f}%"}
+                    ],
+                    "markdown": True
+                }
+            ],
+            "potentialAction": [
+                {
+                    "@type": "OpenUri",
+                    "name": "View Validation Report",
+                    "targets": [
+                        {"os": "default", "uri": windows_path}
+                    ]
+                }
+            ]
+        }
     
     try:
         print(f"Sending Teams alert for {summary['file_name']} with criticality {summary['criticality']}...")
