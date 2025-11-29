@@ -17,23 +17,43 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percent",
-          "custom": { "lineWidth": 2 },
+          "min": 0,
+          "max": 100,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 20,
+            "gradientMode": "opacity",
+            "spanNulls": true,
+            "showPoints": "auto",
+            "pointSize": 5,
+            "stacking": { "mode": "none", "group": "A" },
+            "axisPlacement": "auto",
+            "axisLabel": "",
+            "scaleDistribution": { "type": "linear" }
+          },
           "thresholds": {
-            "mode": "percentage",
+            "mode": "absolute",
             "steps": [
               { "color": "green", "value": null },
-              { "color": "orange", "value": 10 },
+              { "color": "yellow", "value": 10 },
               { "color": "red", "value": 25 }
             ]
-          }
+          },
+          "color": { "mode": "thresholds" }
         },
         "overrides": []
+      },
+      "options": {
+        "tooltip": { "mode": "multi", "sort": "none" },
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }
       },
       "targets": [
         {
           "refId": "A",
           "format": "time_series",
-          "rawSql": "SELECT created_at AS time, CASE WHEN total_rows = 0 THEN 0 ELSE invalid_rows::numeric / NULLIF(total_rows,0) * 100 END AS invalid_pct FROM monitoring.ingestion_runs WHERE $__timeFilter(created_at) ORDER BY created_at",
+          "rawSql": "SELECT created_at AS time, CASE WHEN total_rows = 0 THEN 0 ELSE ROUND(invalid_rows::numeric / NULLIF(total_rows,0) * 100, 2) END AS \"Error Rate\" FROM monitoring.ingestion_runs WHERE $__timeFilter(created_at) ORDER BY created_at",
           "datasource": { "type": "postgres", "uid": "postgres-monitoring" }
         }
       ]

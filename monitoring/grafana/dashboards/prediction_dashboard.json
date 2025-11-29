@@ -44,8 +44,8 @@
             "mode": "absolute",
             "steps": [
               { "color": "green", "value": null },
-              { "color": "orange", "value": 3000 },
-              { "color": "red", "value": 7000 }
+              { "color": "yellow", "value": 2000 },
+              { "color": "red", "value": 5000 }
             ]
           }
         },

@@ -1,0 +1,312 @@
+{
+  "id": null,
+  "uid": "data-operations-monitoring",
+  "title": "Data Operations - Ingestion Monitoring",
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-30m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Invalid vs Valid Data Samples (Last 10 min)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "spanNulls": true,
+            "showPoints": "auto",
+            "stacking": { "mode": "none" }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 10 },
+              { "color": "orange", "value": 25 },
+              { "color": "red", "value": 50 }
+            ]
+          },
+          "color": { "mode": "thresholds" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": { "mode": "multi", "sort": "desc" },
+        "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["mean", "last"] }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT created_at AS time, ROUND((invalid_rows::numeric / NULLIF(total_rows, 0) * 100), 2) AS \"Invalid %\", ROUND((valid_rows::numeric / NULLIF(total_rows, 0) * 100), 2) AS \"Valid %\" FROM monitoring.ingestion_runs WHERE created_at >= NOW() - INTERVAL '10 minutes' ORDER BY created_at",
+          "datasource": { "type": "postgres", "uid": "postgres-monitoring" }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "bargauge",
+      "title": "Data Problems by Type (Last 10 min)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 50 },
+              { "color": "orange", "value": 100 },
+              { "color": "red", "value": 200 }
+            ]
+          },
+          "color": { "mode": "thresholds" },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "text": { "valueSize": 16 }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT issue.issue_type AS metric, SUM(issue.occurrences) AS value FROM monitoring.data_quality_issues issue JOIN monitoring.ingestion_runs run ON run.id = issue.ingestion_run_id WHERE run.created_at >= NOW() - INTERVAL '10 minutes' GROUP BY issue.issue_type ORDER BY value DESC",
+          "datasource": { "type": "postgres", "uid": "postgres-monitoring" }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Missing Value Errors Trend (Last 30 min)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 20,
+            "gradientMode": "scheme",
+            "showPoints": "auto"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 20 },
+              { "color": "orange", "value": 50 },
+              { "color": "red", "value": 100 }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "overview" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "genres" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "release_date" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "yellow" } }]
+          }
+        ]
+      },
+      "options": {
+        "tooltip": { "mode": "multi", "sort": "desc" },
+        "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["sum", "mean"] }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT run.created_at AS time, SUM(CASE WHEN issue.issue_type IN ('overview', 'null_overview', 'empty_overview') THEN issue.occurrences ELSE 0 END) AS \"overview\", SUM(CASE WHEN issue.issue_type IN ('genres', 'null_genres', 'empty_genres') THEN issue.occurrences ELSE 0 END) AS \"genres\", SUM(CASE WHEN issue.issue_type IN ('release_date', 'null_release_date') THEN issue.occurrences ELSE 0 END) AS \"release_date\" FROM monitoring.data_quality_issues issue JOIN monitoring.ingestion_runs run ON run.id = issue.ingestion_run_id WHERE run.created_at >= NOW() - INTERVAL '30 minutes' GROUP BY run.created_at ORDER BY run.created_at",
+          "datasource": { "type": "postgres", "uid": "postgres-monitoring" }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Files with Critical Issues (Last 10 min)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 1 },
+              { "color": "orange", "value": 3 },
+              { "color": "red", "value": 5 }
+            ]
+          },
+          "mappings": [],
+          "color": { "mode": "thresholds" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "area",
+        "colorMode": "background",
+        "justifyMode": "center",
+        "textMode": "value_and_name",
+        "orientation": "vertical",
+        "reduceOptions": {
+          "values": false,
+          "fields": "",
+          "calcs": ["lastNotNull"]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT COUNT(*) AS \"High Criticality Files\" FROM monitoring.ingestion_runs WHERE criticality = 'high' AND created_at >= NOW() - INTERVAL '10 minutes'",
+          "datasource": { "type": "postgres", "uid": "postgres-monitoring" }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Error Rate by Severity Over Time (Last 30 min)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 25,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "stacking": { "mode": "normal" }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "high" },
+            "properties": [
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } },
+              { "id": "displayName", "value": "HIGH Severity" }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "medium" },
+            "properties": [
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } },
+              { "id": "displayName", "value": "MEDIUM Severity" }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "low" },
+            "properties": [
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "yellow" } },
+              { "id": "displayName", "value": "LOW Severity" }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "tooltip": { "mode": "multi", "sort": "desc" },
+        "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["sum", "max"] }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT run.created_at AS time, SUM(CASE WHEN issue.severity = 'high' THEN issue.occurrences ELSE 0 END) AS high, SUM(CASE WHEN issue.severity = 'medium' THEN issue.occurrences ELSE 0 END) AS medium, SUM(CASE WHEN issue.severity = 'low' THEN issue.occurrences ELSE 0 END) AS low FROM monitoring.data_quality_issues issue JOIN monitoring.ingestion_runs run ON run.id = issue.ingestion_run_id WHERE run.created_at >= NOW() - INTERVAL '30 minutes' GROUP BY run.created_at ORDER BY run.created_at",
+          "datasource": { "type": "postgres", "uid": "postgres-monitoring" }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "piechart",
+      "title": "Criticality Distribution (Last 1 hour)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "high" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "medium" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "low" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } }]
+          }
+        ]
+      },
+      "options": {
+        "pieType": "pie",
+        "displayLabels": ["name", "percent"],
+        "legend": { "displayMode": "table", "placement": "right", "showLegend": true, "values": ["value", "percent"] },
+        "reduceOptions": {
+          "values": false,
+          "fields": "",
+          "calcs": ["lastNotNull"]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT NOW() as time, COUNT(*) as value, criticality as metric FROM monitoring.ingestion_runs WHERE created_at >= NOW() - INTERVAL '1 hour' GROUP BY criticality ORDER BY criticality",
+          "datasource": { "type": "postgres", "uid": "postgres-monitoring" }
+        }
+      ]
+    }
+  ],
+  "templating": { "list": [] },
+  "annotations": {
+    "list": [
+      {
+        "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
+        "enable": true,
+        "name": "Critical Files",
+        "iconColor": "red",
+        "rawQuery": "SELECT created_at as time, file_name as text, 'HIGH' as tags FROM monitoring.ingestion_runs WHERE criticality = 'high' AND $__timeFilter(created_at)"
+      }
+    ]
+  }
+}
