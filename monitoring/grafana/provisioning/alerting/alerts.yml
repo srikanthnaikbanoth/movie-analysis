@@ -2,6 +2,7 @@ apiVersion: 1
 
 groups:
   - name: data_quality_alerts
+    folder: Alerting
     interval: 1m
     rules:
       - uid: all_data_has_errors
@@ -57,6 +58,7 @@ groups:
           team: data_operations
 
   - name: model_prediction_alerts
+    folder: Alerting
     interval: 1m
     rules:
       - uid: model_predicting_zero

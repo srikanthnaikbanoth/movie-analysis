@@ -19,7 +19,6 @@ try:  # Airflow<2.5 exposes get_current_context via operators.python
 except ImportError:  # Fallback for newer Airflow releases
     from airflow.utils.context import get_current_context
 from airflow.utils.task_group import TaskGroup
-from great_expectations.dataset import PandasDataset
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -27,6 +26,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from app.db import session_scope
 from app.models import DataQualityIssue, IngestionRun
+from app.validation import run_validation_suite
 
 
 def _default_data_root() -> Path:
@@ -45,24 +45,24 @@ INGESTED_ARCHIVE_FOLDER = DATA_ROOT / "ingested-archive"
 VALIDATION_REPORTS_FOLDER = DATA_ROOT / "validation-reports"
 
 
-VALIDATION_COLUMNS = {
-    "overview": {"description": "Overview must be present", "severity": "high"},
-    "vote_average": {"description": "Vote average must be between 0 and 10", "severity": "medium"},
-    "vote_count": {"description": "Vote count must be >= 0", "severity": "medium"},
-    "runtime": {"description": "Runtime must be positive", "severity": "low"},
-    "release_date": {"description": "Release date must exist and not be in the future", "severity": "high"},
-    "popularity": {"description": "Popularity must be >= 0", "severity": "medium"},
-    "genres": {"description": "Genre must be provided", "severity": "low"},
-}
+# ═══════════════════════════════════════════════════════════════════════════
+# UTILITY FUNCTIONS
+# ═══════════════════════════════════════════════════════════════════════════
 
+
+# ═══════════════════════════════════════════════════════════════════════════
+# UTILITY FUNCTIONS
+# ═══════════════════════════════════════════════════════════════════════════
 
 def _load_dataframe(file_path: Path) -> pd.DataFrame:
+    """Load dataframe from CSV or Excel file."""
     if file_path.suffix.lower() == ".xlsx":
         return pd.read_excel(file_path)
     return pd.read_csv(file_path)
 
 
 def _write_dataframe(df: pd.DataFrame, destination: Path) -> None:
+    """Write dataframe to CSV or Excel file."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.suffix.lower() == ".xlsx":
         df.to_excel(destination, index=False)
@@ -70,147 +70,8 @@ def _write_dataframe(df: pd.DataFrame, destination: Path) -> None:
         df.to_csv(destination, index=False)
 
 
-def _boolean_mask(series: pd.Series) -> pd.Series:
-    return series.fillna(False)
-
-
-def _evaluate_rows(df: pd.DataFrame) -> Dict[str, Any]:
-    ge_df = PandasDataset(df.copy())
-    expectation_results: List[Dict[str, Any]] = []
-    invalid_mask = pd.Series(False, index=df.index)
-    issues: List[Dict[str, Any]] = []
-    now_utc = pd.Timestamp.utcnow().tz_localize(None)
-
-    def register_issue(name: str, failure_mask: pd.Series, expectation_result: Dict[str, Any]):
-        nonlocal invalid_mask
-        count = int(failure_mask.sum())
-        if count:
-            invalid_mask = invalid_mask | failure_mask
-            issue_def = VALIDATION_COLUMNS[name]
-            percentage = round((count / len(df)) * 100, 2) if len(df) else 0
-            issues.append(
-                {
-                    "issue_type": name,
-                    "description": issue_def["description"],
-                    "severity": issue_def["severity"],
-                    "affected_rows": count,
-                    "percentage": percentage,
-                }
-            )
-        expectation_results.append(expectation_result)
-
-    if "overview" in df.columns:
-        mask = df["overview"].isna() | df["overview"].astype(str).str.strip().eq("")
-        result = ge_df.expect_column_values_to_not_be_null("overview", result_format="SUMMARY").to_json_dict()
-        register_issue("overview", _boolean_mask(mask), result)
-
-    if "vote_average" in df.columns:
-        mask = ~df["vote_average"].between(0, 10, inclusive="both")
-        result = ge_df.expect_column_values_to_be_between(
-            "vote_average", min_value=0, max_value=10, result_format="SUMMARY"
-        ).to_json_dict()
-        register_issue("vote_average", _boolean_mask(mask), result)
-
-    if "vote_count" in df.columns:
-        mask = df["vote_count"].fillna(-1) < 0
-        result = ge_df.expect_column_values_to_be_between(
-            "vote_count",
-            min_value=0,
-            max_value=None,
-            result_format="SUMMARY",
-        ).to_json_dict()
-        register_issue("vote_count", _boolean_mask(mask), result)
-
-    if "runtime" in df.columns:
-        mask = df["runtime"].fillna(0) <= 0
-        result = ge_df.expect_column_values_to_be_between("runtime", min_value=0, max_value=None, result_format="SUMMARY").to_json_dict()
-        register_issue("runtime", _boolean_mask(mask), result)
-
-    if "release_date" in df.columns:
-        parsed = pd.to_datetime(df["release_date"], errors="coerce")
-        mask = parsed.isna() | (parsed > now_utc)
-        result = ge_df.expect_column_values_to_not_be_null("release_date", result_format="SUMMARY").to_json_dict()
-        register_issue("release_date", _boolean_mask(mask), result)
-
-    if "popularity" in df.columns:
-        mask = df["popularity"].fillna(-1) < 0
-        result = ge_df.expect_column_values_to_be_between(
-            "popularity",
-            min_value=0,
-            max_value=None,
-            result_format="SUMMARY",
-        ).to_json_dict()
-        register_issue("popularity", _boolean_mask(mask), result)
-
-    if "genres" in df.columns:
-        mask = df["genres"].isna() | df["genres"].astype(str).str.strip().eq("")
-        result = ge_df.expect_column_values_to_not_be_null("genres", result_format="SUMMARY").to_json_dict()
-        register_issue("genres", _boolean_mask(mask), result)
-
-    valid_indices = df.index[~invalid_mask].tolist()
-    invalid_indices = df.index[invalid_mask].tolist()
-
-    return {
-        "expectations": expectation_results,
-        "issues": issues,
-        "valid_indices": valid_indices,
-        "invalid_indices": invalid_indices,
-    }
-
-
-def _render_report(file_name: str, expectation_results: List[Dict[str, Any]], issues: List[Dict[str, Any]]) -> Path:
-    VALIDATION_REPORTS_FOLDER.mkdir(parents=True, exist_ok=True)
-    timestamp = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
-    out_path = VALIDATION_REPORTS_FOLDER / f"validation_{Path(file_name).stem}_{timestamp}.html"
-    # Build expectation summary rows - skip any None values
-    report_rows = []
-    for idx, res in enumerate(expectation_results):
-        try:
-            if res and res.get('expectation_config'):
-                exp_type = str(res.get('expectation_config', {}).get('expectation_type', 'N/A'))
-                success = '✅' if res.get('success', False) else '❌'
-                unexpected_pct = (res.get('result') or {}).get('unexpected_percent', 0)
-                report_rows.append(
-                    f"<tr><td>{idx + 1}</td><td>{exp_type}</td>"
-                    f"<td>{success}</td><td>{unexpected_pct:.2f}%</td></tr>"
-                )
-        except Exception as e:
-            print(f"Skipping result {idx} due to error: {e}")
-            continue
-    rows = "".join(report_rows)
-    issue_rows = "".join(
-        f"<li><strong>{issue['severity'].upper()}</strong>: {issue['description']} - {issue['affected_rows']} rows ({issue['percentage']}%)</li>"
-        for issue in issues
-    ) or "<li>No issues detected.</li>"
-    html = f"""
-    <html>
-        <head>
-            <meta charset='utf-8' />
-            <title>Validation Report - {file_name}</title>
-            <style>
-                body {{ font-family: Arial, sans-serif; margin: 2rem; }}
-                table {{ border-collapse: collapse; width: 100%; }}
-                th, td {{ border: 1px solid #ddd; padding: 8px; text-align: left; }}
-                th {{ background-color: #f5f5f5; }}
-            </style>
-        </head>
-        <body>
-            <h1>Validation Report - {file_name}</h1>
-            <h2>Expectation Summary</h2>
-            <table>
-                <tr><th>#</th><th>Expectation</th><th>Status</th><th>Unexpected %</th></tr>
-                {rows}
-            </table>
-            <h2>Detected Issues</h2>
-            <ul>{issue_rows}</ul>
-        </body>
-    </html>
-    """
-    out_path.write_text(html, encoding="utf-8")
-    return out_path
-
-
 def _report_link(report_path: Path) -> str:
+    """Generate URL link for validation report."""
     base_url = os.getenv("VALIDATION_REPORT_BASE_URL")
     if base_url:
         return f"{base_url.rstrip('/')}/{report_path.name}"
@@ -303,16 +164,9 @@ def _send_teams_alert(summary: Dict[str, Any]) -> None:
         traceback.print_exc()
 
 
-def _criticality(total_rows: int, invalid_rows: int) -> str:
-    if total_rows == 0 or invalid_rows == 0:
-        return "low"
-    ratio = invalid_rows / total_rows
-    if ratio >= 0.5:
-        return "high"
-    if ratio >= 0.1:
-        return "medium"
-    return "low"
-
+# ═══════════════════════════════════════════════════════════════════════════
+# AIRFLOW DAG DEFINITION
+# ═══════════════════════════════════════════════════════════════════════════
 
 @dag(
     dag_id="movie_data_ingestion_pipeline",
@@ -340,34 +194,36 @@ def data_ingestion_dag():
 
     @task
     def validate_data(file_path: str) -> Dict[str, Any]:
+        """
+        Validate data using Great Expectations validation module.
+        
+        This task uses app/validation.py to run all validation rules
+        and generate a comprehensive validation report.
+        """
         ctx = get_current_context()
         df = _load_dataframe(Path(file_path))
-        evaluation = _evaluate_rows(df)
-        total_rows = len(df)
-        valid_rows = len(evaluation["valid_indices"])
-        invalid_rows = len(evaluation["invalid_indices"])
-        issues = evaluation["issues"]
-        expectation_results = evaluation["expectations"]
-        report_path = _render_report(Path(file_path).name, expectation_results, issues)
-        status = "passed" if invalid_rows == 0 else "failed"
-        summary = {
-            "file_path": file_path,
-            "file_name": Path(file_path).name,
-            "total_rows": total_rows,
-            "valid_rows": valid_rows,
-            "invalid_rows": invalid_rows,
-            "issues": issues,
-            "expectations": expectation_results,
-            "valid_indices": evaluation["valid_indices"],
-            "invalid_indices": evaluation["invalid_indices"],
-            "report_path": str(report_path),
-            "report_url": _report_link(report_path),
-            "status": status,
-            "criticality": _criticality(total_rows, invalid_rows),
-            "dag_run_id": ctx["dag_run"].run_id,
-            "task_id": ctx["task_instance"].task_id,
-        }
-        return summary
+        
+        # Run validation suite from app/validation.py
+        validation_result = run_validation_suite(
+            df=df,
+            file_name=Path(file_path).name,
+            output_folder=VALIDATION_REPORTS_FOLDER,
+        )
+        
+        # Add DAG context information and original file path
+        validation_result["file_path"] = file_path
+        
+        # Handle report path safely
+        report_path = validation_result.get("report_path")
+        if report_path:
+            validation_result["report_url"] = _report_link(Path(report_path))
+        else:
+            validation_result["report_url"] = "Report generation failed"
+            
+        validation_result["dag_run_id"] = ctx["dag_run"].run_id
+        validation_result["task_id"] = ctx["task_instance"].task_id
+        
+        return validation_result
 
     @task
     def save_statistics(validation_summary: Dict[str, Any]) -> int:
@@ -417,7 +273,14 @@ def data_ingestion_dag():
 
     @task
     def save_file(validation_summary: Dict[str, Any]):
-        """Splits the file if needed and saves to good-data or bad-data folders."""
+        """
+        Split and save the file based on validation results.
+        
+        Routes files to:
+        - good-data/ if all rows valid
+        - bad-data/ if all rows invalid
+        - Splits into good_* and bad_* files if mixed
+        """
         file_path = Path(validation_summary["file_path"])
         df = _load_dataframe(file_path)
         valid_indices = validation_summary["valid_indices"]

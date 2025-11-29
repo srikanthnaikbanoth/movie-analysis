@@ -9,10 +9,12 @@ __pycache__/
 *.pyo
 *.pyd
 *.egg-info/
+*.pyc
 
 # Virtual envs
 .venv/
 venv/
+env/
 
 # Secrets/Env
 .env
@@ -22,17 +24,37 @@ venv/
 *.pid
 logs/
 
-# Data artifacts
+# Airflow
+airflow.cfg
+webserver_config.py
+plugins/__pycache__/
+
+# Data artifacts (generated at runtime)
 data/good-data/
+data/bad-data/
 data/ingested-archive/
 data/processed-data/
-data/raw-data/movies_sample_*.csv
+data/raw-data/*.csv
+data/validation-reports/
 
 # Models/Artifacts
 *.pkl
+*.joblib
+*.h5
 
-# Airflow cache/compiles
+# Cache/compiles
 dags/__pycache__/
 app/__pycache__/
 scripts/__pycache__/
+
+# Backup files
+*.bak
+*.bak_*
+*~
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+
+# Docker volumes
+postgres-data/
 

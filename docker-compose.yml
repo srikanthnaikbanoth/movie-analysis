@@ -31,6 +31,7 @@ services:
       - ./dags:/opt/airflow/dags
       - ./logs:/opt/airflow/logs
       - ./plugins:/opt/airflow/plugins
+      - ./app:/opt/airflow/app
     depends_on:
       - postgres_db
 
@@ -65,6 +66,7 @@ services:
       - ./logs:/opt/airflow/logs
       - ./plugins:/opt/airflow/plugins
       - ./data:/opt/airflow/data
+      - ./app:/opt/airflow/app
     depends_on:
       airflow-init:
         condition: service_completed_successfully
@@ -98,6 +100,7 @@ services:
       - ./logs:/opt/airflow/logs
       - ./plugins:/opt/airflow/plugins
       - ./data:/opt/airflow/data
+      - ./app:/opt/airflow/app
     depends_on:
       airflow-init:
         condition: service_completed_successfully
