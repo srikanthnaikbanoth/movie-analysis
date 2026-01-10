@@ -1,0 +1,114 @@
+{
+  "id": null,
+  "uid": "prediction-performance",
+  "title": "Scheduled Prediction Health",
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-12h", "to": "now" },
+  "panels": [
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Rows Predicted per File",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": { "lineWidth": 2 }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT created_at AS time, rows_predicted FROM monitoring.prediction_runs WHERE $__timeFilter(created_at) ORDER BY created_at",
+          "datasource": { "type": "postgres", "uid": "postgres-monitoring" }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "API Latency (ms)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": { "lineWidth": 2 },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 2000 },
+              { "color": "red", "value": 5000 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "B",
+          "format": "time_series",
+          "rawSql": "SELECT created_at AS time, COALESCE(api_latency_ms, 0) AS latency FROM monitoring.prediction_runs WHERE $__timeFilter(created_at) ORDER BY created_at",
+          "datasource": { "type": "postgres", "uid": "postgres-monitoring" }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "piechart",
+      "title": "Run Status Distribution",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
+      "options": { 
+        "legend": { "displayMode": "table", "placement": "right", "values": ["value", "percent"] },
+        "pieType": "pie",
+        "displayLabels": ["name", "percent"],
+        "reduceOptions": {
+          "values": false,
+          "fields": "",
+          "calcs": ["lastNotNull"]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "transformations": [],
+      "targets": [
+        {
+          "refId": "C",
+          "format": "time_series",
+          "rawSql": "SELECT NOW() as time, COUNT(*) as value, status as metric FROM monitoring.prediction_runs WHERE created_at >= NOW() - INTERVAL '12 hours' GROUP BY status ORDER BY status",
+          "datasource": { "type": "postgres", "uid": "postgres-monitoring" }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Failures (Last 6h)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "datasource": { "type": "postgres", "uid": "postgres-monitoring" },
+      "fieldConfig": {
+        "defaults": { "unit": "short" },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "D",
+          "format": "table",
+          "rawSql": "SELECT COUNT(*) AS value FROM monitoring.prediction_runs WHERE status = 'failed' AND created_at >= now() - interval '6 hours'",
+          "datasource": { "type": "postgres", "uid": "postgres-monitoring" }
+        }
+      ]
+    }
+  ],
+  "templating": { "list": [] }
+}

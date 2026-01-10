@@ -1,0 +1,140 @@
+apiVersion: 1
+
+groups:
+  - name: data_quality_alerts
+    folder: Alerting
+    interval: 1m
+    rules:
+      - uid: all_data_has_errors
+        title: All Ingested Data Has Errors
+        condition: A
+        data:
+          - refId: A
+            queryType: ''
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: postgres-monitoring
+            model:
+              expr: ''
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+              rawSql: "SELECT COUNT(*) as value FROM monitoring.ingestion_runs WHERE created_at >= NOW() - INTERVAL '10 minutes' AND invalid_rows = total_rows AND total_rows > 0"
+        noDataState: OK
+        execErrState: Alerting
+        for: 2m
+        annotations:
+          description: 'All ingested files in the last 10 minutes have 100% invalid data. Check data source immediately.'
+          summary: 'Critical: All data ingestion failing'
+        labels:
+          severity: critical
+          team: data_operations
+        
+      - uid: high_criticality_files
+        title: Multiple High Criticality Files
+        condition: A
+        data:
+          - refId: A
+            queryType: ''
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: postgres-monitoring
+            model:
+              expr: ''
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+              rawSql: "SELECT COUNT(*) as value FROM monitoring.ingestion_runs WHERE created_at >= NOW() - INTERVAL '10 minutes' AND criticality = 'high'"
+        noDataState: OK
+        execErrState: OK
+        for: 3m
+        annotations:
+          description: '{{ $values.A.Value }} files with high criticality (>50% invalid) detected in last 10 minutes'
+          summary: 'Warning: Multiple high criticality ingestions'
+        labels:
+          severity: warning
+          team: data_operations
+
+  - name: model_prediction_alerts
+    folder: Alerting
+    interval: 1m
+    rules:
+      - uid: model_predicting_zero
+        title: Model Predicting Zero Popularity
+        condition: A
+        data:
+          - refId: A
+            queryType: ''
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: postgres-monitoring
+            model:
+              expr: ''
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+              rawSql: "SELECT COUNT(*) as value FROM prediction_history WHERE prediction_time >= NOW() - INTERVAL '10 minutes' AND predicted_popularity = 0"
+        noDataState: OK
+        execErrState: OK
+        for: 2m
+        annotations:
+          description: '{{ $values.A.Value }} predictions with zero popularity detected. Model may be malfunctioning.'
+          summary: 'Critical: Model predicting zero values'
+        labels:
+          severity: critical
+          team: ml_engineering
+          
+      - uid: prediction_api_failures
+        title: High Prediction API Failure Rate
+        condition: A
+        data:
+          - refId: A
+            queryType: ''
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: postgres-monitoring
+            model:
+              expr: ''
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+              rawSql: "SELECT COUNT(*) as value FROM monitoring.prediction_runs WHERE created_at >= NOW() - INTERVAL '10 minutes' AND status = 'failed'"
+        noDataState: OK
+        execErrState: Alerting
+        for: 2m
+        annotations:
+          description: '{{ $values.A.Value }} prediction API calls failed in last 10 minutes'
+          summary: 'Warning: Prediction API failures detected'
+        labels:
+          severity: warning
+          team: ml_engineering
+          
+      - uid: data_drift_vote_average
+        title: Data Drift in vote_average Feature
+        condition: A
+        data:
+          - refId: A
+            queryType: ''
+            relativeTimeRange:
+              from: 1800
+              to: 0
+            datasourceUid: postgres-monitoring
+            model:
+              expr: ''
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+              rawSql: "SELECT AVG(vote_average) as value FROM prediction_history WHERE prediction_time >= NOW() - INTERVAL '30 minutes'"
+        noDataState: NoData
+        execErrState: OK
+        for: 5m
+        annotations:
+          description: 'Average vote_average is {{ $values.A.Value }}, baseline is 7.0. Significant drift detected.'
+          summary: 'Warning: Data drift in input features'
+        labels:
+          severity: warning
+          team: data_science
